@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <!--
+    Uygulama başka bir alt klasörden sunulursa `flutter build web --base-href`
+    bu değeri değiştirir.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="İMÜ ÜBYS — öğrenci bilgi sistemi (mobil programlama ders projesi)">
+  <meta name="theme-color" content="#003B5C">
+
+  <!-- iOS / Android ana ekrana ekleme -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="İMÜ ÜBYS">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>İMÜ ÜBYS</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #003B5C; }
+    /* Flutter ilk kareyi çizene kadar görünen açılış ekranı */
+    #splash {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #003B5C 0%, #00658A 55%, #0090A8 100%);
+      color: #fff; font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      transition: opacity .35s ease;
+    }
+    #splash img { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+    #splash h1 { margin: 18px 0 4px; font-size: 26px; font-weight: 700; letter-spacing: .5px; }
+    #splash p { margin: 0; opacity: .75; font-size: 14px; }
+    #splash .bar { margin-top: 26px; width: 140px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; }
+    #splash .bar::after {
+      content: ""; display: block; width: 40%; height: 100%; background: #fff; border-radius: 2px;
+      animation: slide 1.1s ease-in-out infinite;
+    }
+    @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+    #splash.hide { opacity: 0; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <div id="splash">
+    <img src="icons/Icon-192.png" alt="">
+    <h1>İMÜ ÜBYS</h1>
+    <p>Üniversite Bilgi Yönetim Sistemi</p>
+    <div class="bar"></div>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var s = document.getElementById('splash');
+      s.classList.add('hide');
+      setTimeout(function () { s.remove(); }, 400);
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
