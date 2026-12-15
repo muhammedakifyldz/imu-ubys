@@ -7,10 +7,12 @@ import '../providers/theme_provider.dart';
 import '../screens/common/email_inbox_screen.dart';
 import '../screens/common/notifications_screen.dart';
 import '../screens/common/password_change.dart';
+import '../screens/common/profile_page.dart';
 import '../services/data_queries.dart';
 import '../services/data_service.dart';
 import '../utils/helpers.dart';
 import 'common_widgets.dart';
+import 'profile_avatar.dart';
 
 /// Paneldeki bir menü öğesi.
 ///
@@ -359,16 +361,11 @@ class _UserHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          CircleAvatar(
+          ProfileAvatar(
+            user: user,
             radius: 22,
             backgroundColor: Colors.white,
-            child: Text(
-              user.initials,
-              style: const TextStyle(
-                color: Color(0xFF003B5C),
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            foregroundColor: const Color(0xFF003B5C),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -427,37 +424,48 @@ class _AccountButton extends StatelessWidget {
   final User user;
   final bool showInbox;
 
+  /// Demo: başka roldeki demo hesabına geç (hesaplar veritabanından gelir).
   Future<void> _switchRole(BuildContext context) async {
-    final role = await showDialog<UserRole>(
+    final service = context.read<IDataService>();
+    final auth = context.read<AuthProvider>();
+    List<DemoAccount> accounts;
+    try {
+      accounts = (await service.getDemoAccounts())
+          .where((a) => a.userId != user.id)
+          .toList();
+    } catch (e) {
+      if (context.mounted) showMessage(context, describeError(e), error: true);
+      return;
+    }
+    if (!context.mounted) return;
+    if (accounts.isEmpty) {
+      showMessage(context, 'Bu sunucuda demo girişi kapalı.', error: true);
+      return;
+    }
+    final target = await showDialog<DemoAccount>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Başka rolle giriş (demo)'),
         children: [
-          for (final r in UserRole.values)
-            if (r != user.role)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(ctx, r),
-                child: ListTile(
-                  leading: Icon(switch (r) {
-                    UserRole.sekreter => Icons.admin_panel_settings_outlined,
-                    UserRole.hoca => Icons.co_present_outlined,
-                    UserRole.ogrenci => Icons.school_outlined,
-                  }),
-                  title: Text(r.label),
-                  subtitle: const Text('Oturum kapanır, yeniden giriş yapılır'),
-                ),
+          for (final a in accounts)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, a),
+              child: ListTile(
+                leading: Icon(switch (a.role) {
+                  UserRole.sekreter => Icons.admin_panel_settings_outlined,
+                  UserRole.hoca => Icons.co_present_outlined,
+                  UserRole.ogrenci => Icons.school_outlined,
+                }),
+                title: Text('${a.label} - ${a.name}'),
+                subtitle: const Text('Oturum kapanır, bu hesapla giriş yapılır'),
               ),
+            ),
         ],
       ),
     );
-    if (role == null || !context.mounted) return;
-    context.read<AuthProvider>().logout(
-          prefill: switch (role) {
-            UserRole.sekreter => 'sekreter',
-            UserRole.hoca => 'hoca',
-            UserRole.ogrenci => 'ogrenci',
-          },
-        );
+    if (target == null) return;
+    auth.logout(reason: 'Rol değiştirme (demo)');
+    await auth.demoLogin(target.userId);
   }
 
   Future<void> _onSelected(BuildContext context, String value) async {
@@ -466,6 +474,16 @@ class _AccountButton extends StatelessWidget {
         await Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => EmailInboxScreen(user: user)),
+        );
+      case 'profile':
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('Profilim')),
+              body: const ProfilePage(),
+            ),
+          ),
         );
       case 'password':
         await showDialog<void>(
@@ -526,6 +544,7 @@ class _AccountButton extends StatelessWidget {
           ),
         ),
         const PopupMenuDivider(),
+        entry('profile', Icons.account_circle_outlined, 'Profilim'),
         if (showInbox) entry('inbox', Icons.mail_outline, 'E-posta kutusu'),
         entry('password', Icons.lock_reset, 'Şifre değiştir'),
         entry('theme', dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
@@ -536,17 +555,11 @@ class _AccountButton extends StatelessWidget {
       ],
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: CircleAvatar(
+        child: ProfileAvatar(
+          user: user,
           radius: 17,
           backgroundColor: Colors.white,
-          child: Text(
-            user.initials,
-            style: const TextStyle(
-              color: Color(0xFF003B5C),
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-            ),
-          ),
+          foregroundColor: const Color(0xFF003B5C),
         ),
       ),
     );

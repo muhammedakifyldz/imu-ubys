@@ -1,0 +1,11 @@
+{
+  "aciklama": "Görseller buluttaysa (ör. Firebase Storage, Cloudinary, GitHub) adreslerini buraya yazın. Tam adres (https://...) ya da ÜBYS sunucusuna göre yol (/gorseller/dosya.jpg) olabilir. Boş bırakılan görsel önce assets/images/gorseller/, sonra server/gorseller/ klasöründe aranır.",
+  "gorseller": {
+    "ana_sayfa": "",
+    "duyurular": "",
+    "yemekhane": "",
+    "takvim": "",
+    "derslerim": "",
+    "bos_liste": ""
+  }
+}

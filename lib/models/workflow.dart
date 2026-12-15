@@ -381,3 +381,101 @@ class Syllabus {
         'resources': resources,
       });
 }
+
+/// Öğrenci talebi durumu.
+enum RequestStatus { beklemede, onaylandi, reddedildi, hazirlandi }
+
+extension RequestStatusX on RequestStatus {
+  String get label => switch (this) {
+        RequestStatus.beklemede => 'Öğrenci İşleri inceliyor',
+        RequestStatus.onaylandi => 'Onaylandı',
+        RequestStatus.reddedildi => 'Reddedildi',
+        RequestStatus.hazirlandi => 'Belge hazır',
+      };
+
+  bool get isOpen => this == RequestStatus.beklemede;
+}
+
+/// Öğrencinin Öğrenci İşleri'ne yaptığı talep: staj, ÇAP / yandal, Erasmus
+/// başvurusu ya da belge (öğrenci belgesi, onaylı transkript...).
+/// Dilekçelerden ([Petition]) farkı: Yönetim Kurulu kararı gerektirmez,
+/// Öğrenci İşleri sonuçlandırır.
+class StudentRequest {
+  static const Map<String, String> kinds = {
+    'staj': 'Staj başvurusu',
+    'cap': 'ÇAP / Yandal başvurusu',
+    'erasmus': 'Erasmus+ başvurusu',
+    'belge': 'Belge talebi',
+  };
+
+  /// Anında (e-Devlet'teki gibi) üretilen belge; diğerleri Öğrenci İşleri'nce
+  /// hazırlanır.
+  static const String instantDocument = 'Öğrenci Belgesi';
+
+  final String id;
+  final String studentId;
+
+  /// [kinds] anahtarı.
+  final String kind;
+
+  /// Seçilen tür: "Yandal", "Transkript (onaylı)", "20 iş günü (Staj I)"...
+  final String subject;
+
+  /// Formdaki diğer bilgiler (kurum, program, gerekçe...).
+  final String details;
+  RequestStatus status;
+  String decisionNote;
+  String? decidedBy;
+
+  /// Belgenin doğrulama kodu (hazırlanınca).
+  String? code;
+  final String createdAt;
+  String? decidedAt;
+
+  StudentRequest({
+    required this.id,
+    required this.studentId,
+    required this.kind,
+    required this.subject,
+    this.details = '',
+    this.status = RequestStatus.beklemede,
+    this.decisionNote = '',
+    this.decidedBy,
+    this.code,
+    String? createdAt,
+    this.decidedAt,
+  }) : createdAt = createdAt ?? DateTime.now().toIso8601String();
+
+  String get kindLabel => kinds[kind] ?? kind;
+
+  factory StudentRequest.fromMap(Map<String, dynamic> m) => StudentRequest(
+        id: m['id'] as String,
+        studentId: m['studentId'] as String,
+        kind: m['kind'] as String,
+        subject: (m['subject'] as String?) ?? '',
+        details: (m['details'] as String?) ?? '',
+        status: RequestStatus.values.firstWhere(
+          (s) => s.name == m['status'],
+          orElse: () => RequestStatus.beklemede,
+        ),
+        decisionNote: (m['decisionNote'] as String?) ?? '',
+        decidedBy: m['decidedBy'] as String?,
+        code: m['code'] as String?,
+        createdAt: m['createdAt'] as String?,
+        decidedAt: m['decidedAt'] as String?,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'studentId': studentId,
+        'kind': kind,
+        'subject': subject,
+        'details': details,
+        'status': status.name,
+        'decisionNote': decisionNote,
+        'decidedBy': decidedBy,
+        'code': code,
+        'createdAt': createdAt,
+        'decidedAt': decidedAt,
+      };
+}

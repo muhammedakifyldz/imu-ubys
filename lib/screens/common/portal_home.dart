@@ -8,6 +8,9 @@ import '../../utils/helpers.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/role_shell.dart';
 import 'notifications_screen.dart';
+import '../../utils/app_images.dart';
+import '../../widgets/slot_image.dart';
+import '../../widgets/profile_avatar.dart';
 
 /// Ana sayfa (üç rol için ortak).
 ///
@@ -41,9 +44,9 @@ class _PortalHomeState extends State<PortalHome> {
   late final Future<SystemSettings> _settings = _service.getSettings();
 
   List<String> get _mine => _shortcuts.putIfAbsent(
-        widget.user.id,
-        () => List.of(widget.defaultShortcuts),
-      );
+    widget.user.id,
+    () => List.of(widget.defaultShortcuts),
+  );
 
   @override
   void initState() {
@@ -70,7 +73,8 @@ class _PortalHomeState extends State<PortalHome> {
                     title: Text(d.label),
                     subtitle: d.group == null ? null : Text(d.group!),
                     onChanged: (v) => setLocal(
-                        () => v == true ? chosen.add(d.id) : chosen.remove(d.id)),
+                      () => v == true ? chosen.add(d.id) : chosen.remove(d.id),
+                    ),
                   ),
               ],
             ),
@@ -102,7 +106,9 @@ class _PortalHomeState extends State<PortalHome> {
       MaterialPageRoute(builder: (_) => NotificationsScreen(user: widget.user)),
     );
     if (mounted) {
-      setState(() => _notifications = _service.getNotifications(widget.user.id));
+      setState(
+        () => _notifications = _service.getNotifications(widget.user.id),
+      );
     }
   }
 
@@ -112,9 +118,7 @@ class _PortalHomeState extends State<PortalHome> {
     final all = shell?.destinations ?? const <ShellDestination>[];
     final hero = _WelcomeCard(user: widget.user, settings: _settings);
     final quick = _QuickAccessCard(
-      destinations: [
-        for (final id in _mine) ...all.where((d) => d.id == id),
-      ],
+      destinations: [for (final id in _mine) ...all.where((d) => d.id == id)],
       onOpen: (id) => shell?.open(id),
       onEdit: () => _editShortcuts(all),
     );
@@ -151,10 +155,7 @@ class _PortalHomeState extends State<PortalHome> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Column(children: [quick, gap, links]),
-                ),
+                Expanded(flex: 3, child: Column(children: [quick, gap, links])),
                 const SizedBox(width: 16),
                 Expanded(
                   flex: 2,
@@ -191,28 +192,28 @@ class _WelcomeCard extends StatelessWidget {
     };
     final first = user.name.split(' ').first;
     Widget pill(IconData icon, String text) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(20),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: Colors.white),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+            ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: Colors.white),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  text,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-        );
+        ],
+      ),
+    );
     return Container(
-      padding: const EdgeInsets.all(20),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         gradient: const LinearGradient(
@@ -221,65 +222,100 @@ class _WelcomeCard extends StatelessWidget {
           colors: [Color(0xFF003B5C), Color(0xFF00658A), Color(0xFF0090A8)],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: Colors.white,
-                child: Text(
-                  user.initials,
-                  style: const TextStyle(
-                    color: Color(0xFF003B5C),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Merhaba, $first',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
+          // Görsel eklenmişse arkada; yazılar okunsun diye üstü lacivert perdeli.
+          Positioned.fill(
+            child: SlotImage(
+              ImageSlot.anaSayfa,
+              builder: (_, image) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  image,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          const Color(0xFF003B5C).withValues(alpha: 0.92),
+                          const Color(0xFF00658A).withValues(alpha: 0.55),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      line,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    ProfileAvatar(
+                      user: user,
+                      radius: 26,
+                      backgroundColor: Colors.white,
+                      foregroundColor: const Color(0xFF003B5C),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Merhaba, $first',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            line,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          FutureBuilder<SystemSettings>(
-            future: settings,
-            builder: (context, snapshot) {
-              final s = snapshot.data;
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  pill(Icons.calendar_today_outlined, Helpers.longDate(DateTime.now())),
-                  if (s != null) pill(Icons.school_outlined, s.term),
-                  if (s != null) pill(Icons.how_to_reg_outlined, s.phase.label),
-                  if (s != null && user.role != UserRole.ogrenci)
-                    pill(Icons.edit_note, 'Not girişi: ${s.gradePhase.short}'),
-                ],
-              );
-            },
+                const SizedBox(height: 16),
+                FutureBuilder<SystemSettings>(
+                  future: settings,
+                  builder: (context, snapshot) {
+                    final s = snapshot.data;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        pill(
+                          Icons.calendar_today_outlined,
+                          Helpers.longDate(DateTime.now()),
+                        ),
+                        if (s != null) pill(Icons.school_outlined, s.term),
+                        if (s != null)
+                          pill(Icons.how_to_reg_outlined, s.phase.label),
+                        if (s != null && user.role != UserRole.ogrenci)
+                          pill(
+                            Icons.edit_note,
+                            'Not girişi: ${s.gradePhase.short}',
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -319,10 +355,9 @@ class HomeSection extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 ?trailing,
@@ -373,7 +408,10 @@ class AlertsCard extends StatelessWidget {
           if (items.isEmpty)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.check_circle_outline, color: Colors.green),
+              leading: const Icon(
+                Icons.check_circle_outline,
+                color: Colors.green,
+              ),
               title: Text(emptyText),
             ),
           for (final a in items)
@@ -386,7 +424,9 @@ class AlertsCard extends StatelessWidget {
                 child: Icon(a.icon, size: 18, color: a.color),
               ),
               title: Text(a.text, style: const TextStyle(fontSize: 13.5)),
-              trailing: a.target == null ? null : const Icon(Icons.chevron_right),
+              trailing: a.target == null
+                  ? null
+                  : const Icon(Icons.chevron_right),
               onTap: a.target == null ? null : () => shell?.open(a.target!),
             ),
         ],
@@ -442,10 +482,10 @@ class QuickTile extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    height: 1.25,
+                  ),
                 ),
               ),
             ],
@@ -534,15 +574,15 @@ class _NotificationsCard extends StatelessWidget {
   final VoidCallback onOpenAll;
 
   static IconData _icon(String type) => switch (type) {
-        'not' => Icons.grading,
-        'kayit' => Icons.how_to_reg_outlined,
-        'danisman' => Icons.supervisor_account_outlined,
-        'yoklama' => Icons.fact_check_outlined,
-        'sinav' => Icons.event_available_outlined,
-        'basvuru' => Icons.gavel_outlined,
-        'mesaj' => Icons.chat_bubble_outline,
-        _ => Icons.notifications_none,
-      };
+    'not' => Icons.grading,
+    'kayit' => Icons.how_to_reg_outlined,
+    'danisman' => Icons.supervisor_account_outlined,
+    'yoklama' => Icons.fact_check_outlined,
+    'sinav' => Icons.event_available_outlined,
+    'basvuru' => Icons.gavel_outlined,
+    'mesaj' => Icons.chat_bubble_outline,
+    _ => Icons.notifications_none,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -574,7 +614,11 @@ class _NotificationsCard extends StatelessWidget {
                   leading: CircleAvatar(
                     radius: 17,
                     backgroundColor: colors.secondary.withValues(alpha: 0.12),
-                    child: Icon(_icon(n.type), size: 18, color: colors.secondary),
+                    child: Icon(
+                      _icon(n.type),
+                      size: 18,
+                      color: colors.secondary,
+                    ),
                   ),
                   title: Text(
                     n.title,
@@ -582,7 +626,11 @@ class _NotificationsCard extends StatelessWidget {
                       fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w700,
                     ),
                   ),
-                  subtitle: Text(n.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                    n.body,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   trailing: Text(
                     Helpers.formatDateTime(n.createdAt).split(' ').first,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -605,10 +653,10 @@ class _LinksCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget chip(IconData icon, String label, VoidCallback onTap) => ActionChip(
-          avatar: Icon(icon, size: 18),
-          label: Text(label),
-          onPressed: onTap,
-        );
+      avatar: Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: onTap,
+    );
     return HomeSection(
       title: 'Bağlantılar',
       icon: Icons.link,
@@ -617,12 +665,22 @@ class _LinksCard extends StatelessWidget {
         runSpacing: 8,
         children: [
           if (shell?.destinations.any((d) => d.id == 'takvim') ?? false)
-            chip(Icons.event_note, 'Akademik takvim', () => shell?.open('takvim')),
+            chip(
+              Icons.event_note,
+              'Akademik takvim',
+              () => shell?.open('takvim'),
+            ),
           chip(Icons.phone_outlined, 'Telefon rehberi', () {
-            showDialog<void>(context: context, builder: (_) => const _DirectoryDialog());
+            showDialog<void>(
+              context: context,
+              builder: (_) => const _DirectoryDialog(),
+            );
           }),
-          chip(Icons.language, 'Web sayfası',
-              () => launchUrl(Uri.parse('https://www.medeniyet.edu.tr'))),
+          chip(
+            Icons.language,
+            'Web sayfası',
+            () => launchUrl(Uri.parse('https://www.medeniyet.edu.tr')),
+          ),
           chip(Icons.help_outline, 'ÜBYS destek', () {
             showDialog<void>(
               context: context,

@@ -3,10 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
+import '../models/app_models.dart';
 import '../services/data_service.dart';
 import '../services/data_service_factory.dart';
-import '../services/seed_data.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/login_background.dart';
 
 /// ÜBYS tarzı giriş ekranı (kullanıcı adı + şifre).
 ///
@@ -79,11 +80,21 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  /// Sunumda hızlı geçiş: bilgileri doldurup normal giriş akışını çalıştırır.
-  void _demoLogin(String username) {
-    _usernameCtrl.text = username;
-    _passwordCtrl.text = SeedData.demoPassword;
-    _login();
+  /// Sunumda hızlı geçiş: veritabanındaki demo hesabıyla şifresiz giriş
+  /// (sunucu yalnızca demo_accounts tablosundaki hesaplara izin verir).
+  Future<void> _demoLogin(DemoAccount account) async {
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.demoLogin(account.userId);
+    if (!mounted || ok) return;
+    showMessage(context, auth.error ?? 'Giriş başarısız.', error: true);
+  }
+
+  Future<void> _retryServer(DataSourceController source) async {
+    try {
+      await source.retry();
+    } on StateError catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+    }
   }
 
   void _forgotPassword() {
@@ -109,9 +120,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final theme = context.watch<ThemeProvider>();
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final serviceName = describeDataService(
-      Provider.of<IDataService>(context, listen: false),
-    );
+    final source = context.watch<DataSourceController>();
     final busy = auth.isLoading;
     final topPad = MediaQuery.paddingOf(context).top;
 
@@ -126,6 +135,18 @@ class _LoginScreenState extends State<LoginScreen> {
           Text('Kullanıcı adınız ve şifrenizle oturum açın.',
               style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
           const SizedBox(height: 18),
+          if (source.notice != null) ...[
+            NoticeBanner(
+              icon: Icons.cloud_off_outlined,
+              color: Colors.orange,
+              text: source.notice!,
+              action: TextButton(
+                onPressed: busy ? null : () => _retryServer(source),
+                child: const Text('Tekrar dene'),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
           if (auth.info != null) ...[
             NoticeBanner(
               icon: Icons.timer_off_outlined,
@@ -211,104 +232,87 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
 
+    const onBlue = TextStyle(color: Colors.white70, height: 1.4);
     return Scaffold(
       body: Stack(
         children: [
-          // Üst bant: kurumsal renklerle geçişli arka plan.
-          Container(
-            height: 300 + topPad,
-            decoration: const BoxDecoration(
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(36)),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF003B5C), Color(0xFF00658A), Color(0xFF0090A8)],
-              ),
-            ),
-          ),
+          // Kütüphane fotoğrafı + alttan saydamlaşan dalgalı mavi alan.
+          Positioned.fill(child: LoginBackground(dark: theme.isDark)),
           SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+            child: LayoutBuilder(
+              builder: (context, c) => SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Center(child: AppLogo(size: 76)),
-                      const SizedBox(height: 14),
-                      const Text(
-                        'İMÜ ÜBYS',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const Text(
-                        'İstanbul Medeniyet Üniversitesi\nÜniversite Bilgi Yönetim Sistemi',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.white70, height: 1.4),
-                      ),
-                      const SizedBox(height: 24),
-                      Card(
-                        margin: EdgeInsets.zero,
-                        elevation: 10,
-                        shadowColor: Colors.black26,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(22),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
-                          child: form,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      Text(
-                        'Sunum için hızlı demo girişi',
-                        textAlign: TextAlign.center,
-                        style: textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
+                  constraints: BoxConstraints(minHeight: c.maxHeight - 42),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final (user, icon, label, color) in const [
-                            ('sekreter', Icons.admin_panel_settings_outlined, 'Sekreter',
-                                Color(0xFF8E24AA)),
-                            ('hoca', Icons.co_present_outlined, 'Akademisyen',
-                                Color(0xFF3F51B5)),
-                            ('ogrenci', Icons.school_outlined, 'Öğrenci',
-                                Color(0xFF007799)),
-                          ])
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4),
-                                child: _DemoButton(
-                                  icon: icon,
-                                  label: label,
-                                  color: color,
-                                  onTap: busy ? null : () => _demoLogin(user),
-                                ),
-                              ),
+                          // En üstte okul logosu.
+                          const Center(
+                            child: SchoolLogo(size: 88, fallback: AppLogo(size: 76)),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'İMÜ ÜBYS',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.5,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
                             ),
+                          ),
+                          const Text(
+                            'İstanbul Medeniyet Üniversitesi\nÜniversite Bilgi Yönetim Sistemi',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              height: 1.4,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                            ),
+                          ),
+                          SizedBox(
+                            height: (LoginBackground.photoHeight(
+                                          MediaQuery.sizeOf(context).height) *
+                                      0.62 -
+                                  196)
+                                .clamp(20.0, 120.0),
+                          ),
+                          Card(
+                            margin: EdgeInsets.zero,
+                            elevation: 4,
+                            shadowColor: Colors.black26,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
+                              child: form,
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          // Sunum için hızlı demo girişi (hesaplar veritabanından).
+                          _DemoButtons(
+                            service: source.service,
+                            enabled: !busy,
+                            onSelected: _demoLogin,
+                          ),
+                          const SizedBox(height: 10),
+                          Center(child: _DataSourceButton(source: source, enabled: !busy)),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Bu uygulama bir mobil programlama ders projesidir; resmî ÜBYS '
+                            'değildir. Tüm kişi ve not bilgileri kurgusal demo verisidir.',
+                            textAlign: TextAlign.center,
+                            style: (textTheme.bodySmall ?? const TextStyle()).merge(onBlue),
+                          ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Demo şifresi: ${SeedData.demoPassword}  •  Veri: $serviceName',
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Bu uygulama bir mobil programlama ders projesidir; resmî ÜBYS '
-                        'değildir. Tüm kişi ve not bilgileri kurgusal demo verisidir.',
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -371,6 +375,246 @@ class _DemoButton extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Giriş ekranının altında bağlı olunan sunucuyu gösteren ve değiştiren düğme.
+class _DataSourceButton extends StatelessWidget {
+  const _DataSourceButton({required this.source, required this.enabled});
+
+  final DataSourceController source;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = source.notice == null;
+    return ActionChip(
+      avatar: Icon(
+        ok ? Icons.dns_outlined : Icons.cloud_off_outlined,
+        size: 18,
+        color: ok ? Colors.green.shade700 : Colors.orange.shade800,
+      ),
+      label: Text('Veri: ${describeDataService(source.service)}'),
+      tooltip: 'Sunucu adresini değiştir',
+      onPressed: enabled
+          ? () => showDialog<void>(
+                context: context,
+                builder: (_) => DataSourceDialog(source: source),
+              )
+          : null,
+    );
+  }
+}
+
+/// Sunucu adresi (backend API). Varsayılan: Android emülatöründe 10.0.2.2,
+/// bilgisayarda 127.0.0.1; gerçek telefonda bilgisayarın Wi-Fi adresi.
+class DataSourceDialog extends StatefulWidget {
+  const DataSourceDialog({super.key, required this.source});
+
+  final DataSourceController source;
+
+  @override
+  State<DataSourceDialog> createState() => _DataSourceDialogState();
+}
+
+class _DataSourceDialogState extends State<DataSourceDialog> {
+  late final TextEditingController _address = TextEditingController(
+    text: _show(widget.source.serverUri ?? defaultServerUri()),
+  );
+  bool _busy = false;
+  String? _error;
+
+  static String _show(Uri uri) => '${uri.host}:${uri.port}';
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _apply() async {
+    final uri = normalizeServerAddress(_address.text);
+    if (uri == null) {
+      setState(() => _error = 'Geçerli bir adres yazın (ör. 192.168.1.20:8642).');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.source.useServer(uri);
+      if (mounted) Navigator.pop(context);
+    } on StateError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return AlertDialog(
+      title: const Text('Sunucu adresi'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Uygulama tüm verileri ÜBYS sunucusundan alır (sunucu da '
+                'PostgreSQL veritabanını kullanır). Bilgisayarda '
+                'UBYS_Sunucu.bat açık olmalı.\n\n'
+                '- Android emülatörü: 10.0.2.2:8642\n'
+                '- Gerçek telefon: sunucu penceresindeki "Telefondan" adresi '
+                '(aynı Wi-Fi ağı)',
+                style: textTheme.bodySmall?.copyWith(color: muted),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _address,
+                enabled: !_busy,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Sunucu adresi',
+                  hintText: '192.168.1.20:8642',
+                  prefixIcon: Icon(Icons.link),
+                ),
+                onSubmitted: (_) => _apply(),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _address.text = _show(defaultServerUri())),
+                  icon: const Icon(Icons.restart_alt, size: 18),
+                  label: const Text('Varsayılan adres'),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 4),
+                NoticeBanner(
+                  icon: Icons.error_outline,
+                  color: Colors.red,
+                  text: _error!,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Vazgeç'),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _apply,
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Bağlan'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Demo giriş düğmeleri: hesaplar veritabanından (demo_accounts) gelir.
+class _DemoButtons extends StatefulWidget {
+  const _DemoButtons({
+    required this.service,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  final IDataService service;
+  final bool enabled;
+  final ValueChanged<DemoAccount> onSelected;
+
+  @override
+  State<_DemoButtons> createState() => _DemoButtonsState();
+}
+
+class _DemoButtonsState extends State<_DemoButtons> {
+  late Future<List<DemoAccount>> _future = widget.service.getDemoAccounts();
+
+  @override
+  void didUpdateWidget(_DemoButtons old) {
+    super.didUpdateWidget(old);
+    if (old.service != widget.service) {
+      _future = widget.service.getDemoAccounts();
+    }
+  }
+
+  static (IconData, Color) _style(UserRole role) => switch (role) {
+        UserRole.sekreter => (Icons.admin_panel_settings_outlined, const Color(0xFF8E24AA)),
+        UserRole.hoca => (Icons.co_present_outlined, const Color(0xFF3F51B5)),
+        UserRole.ogrenci => (Icons.school_outlined, const Color(0xFF007799)),
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return FutureBuilder<List<DemoAccount>>(
+      future: _future,
+      builder: (context, snapshot) {
+        final accounts = snapshot.data ?? const <DemoAccount>[];
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox(height: 4);
+        }
+        if (accounts.isEmpty) {
+          return Text(
+            snapshot.hasError
+                ? 'Demo hesapları sunucudan alınamadı.'
+                : 'Bu sunucuda demo girişi kapalı.',
+            textAlign: TextAlign.center,
+            style: textTheme.bodySmall?.copyWith(color: Colors.white70),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Sunum için hızlı demo girişi',
+              textAlign: TextAlign.center,
+              style: textTheme.labelLarge?.copyWith(color: Colors.white),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (final a in accounts)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Tooltip(
+                        message: '${a.name} (${a.username})',
+                        child: _DemoButton(
+                          icon: _style(a.role).$1,
+                          label: a.label,
+                          color: _style(a.role).$2,
+                          onTap: widget.enabled ? () => widget.onSelected(a) : null,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

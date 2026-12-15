@@ -71,6 +71,18 @@ class User {
   /// Akademisyenin ofis (görüşme) saatleri — öğrenciler görür.
   String officeHours;
 
+  /// İletişim bilgileri (kişinin kendisi düzenler). Kişisel veridir: yalnızca
+  /// kendisi, Öğrenci İşleri ve öğrencinin danışmanı görür.
+  String phone;
+  String personalEmail;
+  String address;
+  String emergencyName;
+  String emergencyPhone;
+
+  /// Profil fotoğrafının son değiştiği an (ISO); null = fotoğraf yok.
+  /// Fotoğrafın kendisi ayrı tutulur (getProfilePhoto), listeler hafif kalır.
+  String? photoUpdatedAt;
+
   User({
     required this.id,
     required this.name,
@@ -92,7 +104,15 @@ class User {
     this.status = StudentStatus.aktif,
     this.frozenTerms = 0,
     this.officeHours = '',
+    this.phone = '',
+    this.personalEmail = '',
+    this.address = '',
+    this.emergencyName = '',
+    this.emergencyPhone = '',
+    this.photoUpdatedAt,
   });
+
+  bool get hasPhoto => photoUpdatedAt != null && photoUpdatedAt!.isNotEmpty;
 
   /// Hesap şu an kilitli mi?
   bool get isLocked {
@@ -141,6 +161,12 @@ class User {
       ),
       frozenTerms: (map['frozenTerms'] as num?)?.toInt() ?? 0,
       officeHours: (map['officeHours'] as String?) ?? '',
+      phone: (map['phone'] as String?) ?? '',
+      personalEmail: (map['personalEmail'] as String?) ?? '',
+      address: (map['address'] as String?) ?? '',
+      emergencyName: (map['emergencyName'] as String?) ?? '',
+      emergencyPhone: (map['emergencyPhone'] as String?) ?? '',
+      photoUpdatedAt: map['photoUpdatedAt'] as String?,
     );
   }
 
@@ -166,6 +192,12 @@ class User {
       'status': status.name,
       'frozenTerms': frozenTerms,
       'officeHours': officeHours,
+      'phone': phone,
+      'personalEmail': personalEmail,
+      'address': address,
+      'emergencyName': emergencyName,
+      'emergencyPhone': emergencyPhone,
+      'photoUpdatedAt': photoUpdatedAt,
     };
   }
 }

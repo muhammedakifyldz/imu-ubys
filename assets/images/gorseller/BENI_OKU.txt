@@ -1,0 +1,14 @@
+Yapay zekayla üretilen görselleri bu klasöre aşağıdaki adlarla koyun
+(uzantı .jpg, .png veya .webp olabilir). Uygulamanın içine gömülür;
+internet gerekmez. Ekledikten sonra uygulamayı yeniden derleyin.
+
+  ana_sayfa   -> Ana sayfadaki "Merhaba" kartının arka planı (yatay, ~1600x600)
+  duyurular   -> Duyurular sayfasının üst afişi (yatay, ~1600x400)
+  yemekhane   -> Kart & Yemekhane sayfasının üst afişi (yatay, ~1600x400)
+  takvim      -> Akademik Takvim sayfasının üst afişi (yatay, ~1600x400)
+  derslerim   -> Derslerim ve Notlar sayfasının üst afişi (yatay, ~1600x400)
+  bos_liste   -> "Kayıt bulunmuyor" uyarılarındaki küçük çizim (kare, şeffaf PNG, ~400x400)
+
+Yeniden derlemeden değiştirmek isterseniz aynı adlarla server\gorseller\
+klasörüne koyun (sunucudan iner, telefonda önbelleğe alınır) ya da bulut
+adreslerini assets\images\gorseller.json dosyasına yazın.

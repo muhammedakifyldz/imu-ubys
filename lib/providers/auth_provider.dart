@@ -86,6 +86,10 @@ class AuthProvider extends ChangeNotifier {
       _currentUser = result.user;
       touch();
       return true;
+    } on StateError catch (e) {
+      // Ör. "Sunucuya ulaşılamadı (192.168.1.20:8642)..."
+      _error = e.message;
+      return false;
     } catch (e) {
       _error = 'Giriş sırasında bir hata oluştu: $e';
       return false;
@@ -106,6 +110,35 @@ class AuthProvider extends ChangeNotifier {
           'kapatıldı. Lütfen yeniden giriş yapın.';
       notifyListeners();
     });
+  }
+
+  /// Giriş ekranındaki demo düğmesi: veritabanında demo olarak işaretli
+  /// hesaba şifresiz giriş (sunucu izin veriyorsa). Başarılıysa true döner.
+  Future<bool> demoLogin(String userId) async {
+    _isLoading = true;
+    _error = null;
+    _info = null;
+    notifyListeners();
+    try {
+      final result = await _service.demoLogin(userId);
+      if (!result.success) {
+        _error = result.error;
+        return false;
+      }
+      _failedAttempts = 0;
+      _currentUser = result.user;
+      touch();
+      return true;
+    } on StateError catch (e) {
+      _error = e.message;
+      return false;
+    } catch (e) {
+      _error = 'Giriş sırasında bir hata oluştu: $e';
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   /// Kullanıcı bilgisi değiştiğinde (ör. kart bakiyesi) yeniden okur.
@@ -130,6 +163,18 @@ class AuthProvider extends ChangeNotifier {
     } on AccessDenied catch (e) {
       return e.message;
     }
+  }
+
+  /// Sunucudaki oturum düştüğünde çağrılır (sunucu yeniden başlatıldı ya da
+  /// oturum süresi doldu): kullanıcı giriş ekranına döner.
+  void sessionLost() {
+    if (_currentUser == null) return;
+    _idleTimer?.cancel();
+    _idleTimer = null;
+    _currentUser = null;
+    _info = 'Sunucudaki oturumunuz sona erdi (sunucu yeniden başlatılmış ya da '
+        'uzun süre işlem yapılmamış olabilir). Lütfen yeniden giriş yapın.';
+    notifyListeners();
   }
 
   void logout({String? prefill, String reason = 'Çıkış'}) {

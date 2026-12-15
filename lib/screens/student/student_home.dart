@@ -7,6 +7,7 @@ import '../../utils/helpers.dart';
 import '../../utils/registration_rules.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/role_shell.dart';
+import '../common/profile_page.dart';
 import '../common/academic_calendar_page.dart';
 import '../common/announcements_page.dart';
 import '../common/catalog_page.dart';
@@ -76,6 +77,8 @@ class StudentHome extends StatelessWidget {
             (_) => AnnouncementsPage(user: user)),
         d('mesajlar', Icons.chat_bubble_outline, 'Mesajlar', null,
             short: 'Mesajlar', (_) => MessagesPage(user: user)),
+        d('profil', Icons.account_circle_outlined, 'Profilim', obs,
+            short: 'Profil', (_) => const ProfilePage()),
         d('obs', Icons.dashboard_outlined, 'Öğrenci Bilgi Ekranı', obs,
             short: 'ÖBS',
             (_) => ObsHubPage(user: user)),

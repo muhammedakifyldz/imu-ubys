@@ -1,0 +1,15 @@
+name: ubys_sunucu
+description: "İMÜ ÜBYS ders projesi - yerel sunucu (iş kuralları + SQLite + web sayfaları)"
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  # Uygulamanın iş kuralları (../lib/models, utils, services) sunucuda
+  # aynen çalışır; o dosyaların kullandığı saf Dart paketleri:
+  meta: ^1.16.0
+  crypto: ^3.0.6
+  # PostgreSQL sürücüsü (saf Dart)
+  postgres: ^3.7.1

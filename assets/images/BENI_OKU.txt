@@ -1,0 +1,9 @@
+Bu klasöre konan görseller uygulamaya otomatik eklenir (pubspec.yaml: assets/images/).
+
+Giriş ekranı:
+  okul_logo.png   -> en üstteki okul logosu (şeffaf arka planlı PNG önerilir, en az 256 px)
+  kutuphane.jpg   -> üstteki kütüphane fotoğrafı (yatay, en az 1280 px genişlik)
+
+Dosya yoksa uygulama çalışmaya devam eder: logonun yerine uygulama simgesi,
+fotoğrafın yerine çizimle hazırlanmış kitaplık görüntüsü çıkar.
+Dosyayı ekledikten sonra uygulamayı yeniden derleyin (UBYS_Baslat.bat / APK).

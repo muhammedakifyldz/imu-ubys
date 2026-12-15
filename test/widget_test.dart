@@ -1,12 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:imu_obs/main.dart';
 import 'package:imu_obs/models/app_models.dart';
-import 'package:imu_obs/providers/auth_provider.dart';
 import 'package:imu_obs/providers/theme_provider.dart';
 import 'package:imu_obs/services/data_service.dart';
-import 'package:imu_obs/services/in_memory_data_service.dart';
-import 'package:imu_obs/services/seed_data.dart';
+import 'package:imu_obs/services/data_service_base.dart';
+import 'package:imu_obs/services/data_service_factory.dart';
+import 'package:imu_obs/services/row_store.dart';
 import 'package:imu_obs/utils/grade_calculator.dart';
 import 'package:imu_obs/utils/helpers.dart';
 import 'package:imu_obs/utils/security.dart';
@@ -14,14 +16,22 @@ import 'package:imu_obs/widgets/common_widgets.dart';
 import 'package:imu_obs/widgets/role_shell.dart';
 import 'package:provider/provider.dart';
 
+import 'test_support.dart';
+
 const term = '2026-2027 Güz';
-const pw = SeedData.demoPassword;
+const pw = demoPassword;
 
 /// Vize %40 + Final %60, İMÜ harf aralıkları.
 GradingScheme basicScheme() => GradingScheme.defaults('test');
 
-Future<InMemoryDataService> freshService() async {
-  final s = InMemoryDataService();
+/// Testlerin kullandığı veri servisi. Varsayılan: bellek servisi.
+/// test/api_test.dart aynı testleri SUNUCU üzerinden çalıştırmak için bunu
+/// [ApiDataService] üreten bir fonksiyonla değiştirir.
+Future<IDataService> Function() serviceFactory =
+    () async => StoreDataService(await demoStore());
+
+Future<IDataService> freshService() async {
+  final s = await serviceFactory();
   await s.init();
   return s;
 }
@@ -33,7 +43,7 @@ Future<void> loginAs(IDataService s, String username, [String password = pw]) as
   expect(r.success, isTrue, reason: '$username girişi: ${r.error}');
 }
 
-Future<InMemoryDataService> serviceAs(String username) async {
+Future<IDataService> serviceAs(String username) async {
   final s = await freshService();
   await loginAs(s, username);
   return s;
@@ -467,19 +477,341 @@ void main() {
     });
   });
 
+  // ------------------------------------------- Veritabanından gelen içerik
+  group('Öğrenci İşleri (sekreter)', () {
+    test('sekreter demo düğmesiyle girer', () async {
+      final s = await freshService();
+      final sekreter = (await s.getDemoAccounts())
+          .firstWhere((a) => a.role == UserRole.sekreter);
+      final r = await s.demoLogin(sekreter.userId);
+      expect(r.success, isTrue);
+      expect(s.sessionUser?.role, UserRole.sekreter);
+    });
+
+    test('akademik takvimi yalnızca sekreter düzenler', () async {
+      final s = await serviceAs('sekreter');
+      final before = (await s.getCalendarEvents()).length;
+      final event = CalendarEvent(
+        id: '',
+        start: DateTime(2027, 1, 4),
+        end: DateTime(2027, 1, 8),
+        title: 'Bölüm tanıtım haftası',
+        type: 'diger',
+      );
+      await s.saveCalendarEvent(event);
+      final added = (await s.getCalendarEvents())
+          .firstWhere((e) => e.title == 'Bölüm tanıtım haftası');
+      expect((await s.getCalendarEvents()).length, before + 1);
+      expect(added.term, term);
+      await s.saveCalendarEvent(CalendarEvent(
+          id: added.id, start: added.start, end: added.end,
+          title: 'Bölüm tanıtım günleri', type: 'diger'));
+      expect((await s.getCalendarEvents()).where((e) => e.id == added.id).single.title,
+          'Bölüm tanıtım günleri');
+      await expectLater(
+          s.saveCalendarEvent(CalendarEvent(
+              id: '', start: DateTime(2027, 1, 8), end: DateTime(2027, 1, 4),
+              title: 'Ters tarih', type: 'diger')),
+          throwsA(isA<StateError>()));
+      await s.deleteCalendarEvent(added.id);
+      expect((await s.getCalendarEvents()).length, before);
+
+      await loginAs(s, 'ogrenci');
+      await expectLater(s.saveCalendarEvent(event), throwsA(isA<AccessDenied>()));
+      await loginAs(s, 'hoca');
+      await expectLater(s.deleteCalendarEvent('takvim1'), throwsA(isA<AccessDenied>()));
+    });
+
+    test('re\'sen ders kaydı: kontenjan, tekrar ve çakışma denetlenir', () async {
+      final s = await serviceAs('sekreter');
+      final courses = {for (final c in await s.getCourses()) c.id: c};
+      const studentId = 'o7';
+      var current = (await s.getEnrollments(studentId: studentId))
+          .where((e) => e.term == term && (e.isActive || e.status.isPending))
+          .toList();
+      final busy = current.map((e) => e.courseId).toSet();
+      final active = [for (final e in current) if (e.isActive) courses[e.courseId]!];
+      final free = courses.values.firstWhere((c) =>
+          !busy.contains(c.id) &&
+          !active.any((a) => a.day == c.day &&
+              a.startTime.compareTo(c.endTime) < 0 &&
+              c.startTime.compareTo(a.endTime) < 0));
+      await s.assignCourse(studentId, free.id);
+      final e = enrollmentOf(await s.getEnrollments(studentId: studentId), studentId, free.id);
+      expect(e.status, EnrollmentStatus.kayitli);
+      await expectLater(s.assignCourse(studentId, free.id), throwsA(isA<StateError>()));
+
+      // Aynı saatteki başka bir ders çakışır.
+      current = (await s.getEnrollments(studentId: studentId))
+          .where((e) => e.term == term && e.isActive)
+          .toList();
+      final clash = courses.values.where((c) =>
+          !current.any((e) => e.courseId == c.id) &&
+          current.any((e) {
+            final a = courses[e.courseId]!;
+            return a.day == c.day &&
+                a.startTime.compareTo(c.endTime) < 0 &&
+                c.startTime.compareTo(a.endTime) < 0;
+          })).firstOrNull;
+      if (clash != null) {
+        await expectLater(s.assignCourse(studentId, clash.id), throwsA(isA<StateError>()));
+      }
+
+      // Öğrenciye bildirim gider; kaydı geri alınabilir.
+      expect((await s.getNotifications(studentId)).first.title, 'Ders kaydı');
+      await s.unassignCourse(e.id);
+      expect((await s.getEnrollments(studentId: studentId)).any((x) => x.id == e.id), isFalse);
+
+      // Notu girilmiş kayıt silinemez.
+      final graded = (await s.getEnrollments())
+          .firstWhere((x) => x.term == term && x.isActive && x.scores.isNotEmpty);
+      await expectLater(s.unassignCourse(graded.id), throwsA(isA<StateError>()));
+
+      await loginAs(s, 'hoca');
+      await expectLater(s.assignCourse(studentId, free.id), throwsA(isA<AccessDenied>()));
+    });
+
+    test('toplu danışman atama', () async {
+      final s = await serviceAs('sekreter');
+      expect(await s.assignAdvisor(['o7', 'o8'], 'h1'), 2);
+      expect((await s.getUser('o7'))!.advisorId, 'h1');
+      expect(await s.assignAdvisor(['o7'], 'h1'), 0); // zaten danışmanı
+      await expectLater(s.assignAdvisor(['o7'], 'o1'), throwsA(isA<StateError>()));
+      await loginAs(s, 'hoca');
+      await expectLater(s.assignAdvisor(['o9'], 'h1'), throwsA(isA<AccessDenied>()));
+    });
+
+    test('öğrenci talebi: belge anında ya da Öğrenci İşleri onayıyla hazırlanır',
+        () async {
+      final s = await serviceAs('ogrenci');
+      final me = s.sessionUser!.id;
+      final instant = await s.submitStudentRequest(StudentRequest(
+          id: '', studentId: me, kind: 'belge', subject: StudentRequest.instantDocument));
+      expect(instant.status, RequestStatus.hazirlandi);
+      expect(instant.code, isNotNull);
+      final pending = await s.submitStudentRequest(StudentRequest(
+          id: '', studentId: me, kind: 'belge', subject: 'Disiplin Belgesi'));
+      expect(pending.status, RequestStatus.beklemede);
+      // Aynı konuda açık talep varken yenisi açılamaz.
+      await expectLater(
+          s.submitStudentRequest(StudentRequest(
+              id: '', studentId: me, kind: 'belge', subject: 'Disiplin Belgesi')),
+          throwsA(isA<StateError>()));
+      // Öğrenci yalnızca kendi taleplerini görür; karar veremez.
+      expect((await s.getStudentRequests()).every((r) => r.studentId == me), isTrue);
+      await expectLater(s.getStudentRequests(studentId: 'o2'), throwsA(isA<AccessDenied>()));
+      await expectLater(s.decideStudentRequest(pending.id, approve: true),
+          throwsA(isA<AccessDenied>()));
+
+      await loginAs(s, 'hoca');
+      await expectLater(s.getStudentRequests(), throwsA(isA<AccessDenied>()));
+
+      await loginAs(s, 'sekreter');
+      final all = await s.getStudentRequests();
+      expect(all.map((r) => r.studentId).toSet().length, greaterThan(1));
+      await expectLater(s.decideStudentRequest(pending.id, approve: false),
+          throwsA(isA<StateError>())); // ret gerekçesi zorunlu
+      await s.decideStudentRequest(pending.id, approve: true);
+      final done = (await s.getStudentRequests(studentId: me))
+          .firstWhere((r) => r.id == pending.id);
+      expect(done.status, RequestStatus.hazirlandi);
+      expect(done.code, isNotNull);
+      await expectLater(s.decideStudentRequest(pending.id, approve: true),
+          throwsA(isA<StateError>()));
+      expect((await s.getNotifications(me)).first.title, 'Talebiniz sonuçlandı');
+    });
+
+    test('başvuruda GANO şartı ve boş form denetlenir', () async {
+      final s = await serviceAs('ogrenci');
+      final me = s.sessionUser!.id;
+      await expectLater(
+          s.submitStudentRequest(StudentRequest(
+              id: '', studentId: me, kind: 'staj', subject: '20 iş günü (Staj I)')),
+          throwsA(isA<StateError>()));
+      final gano = GradeCalculator.ganoFromHistory(
+          await s.getEnrollments(studentId: me),
+          {for (final c in await s.getCourses()) c.id: c});
+      final cap = s.submitStudentRequest(StudentRequest(
+          id: '', studentId: me, kind: 'cap', subject: 'Çift Ana Dal (ÇAP)',
+          details: 'Program: Matematik'));
+      if (gano < 3) {
+        await expectLater(cap, throwsA(isA<StateError>()));
+      } else {
+        expect((await cap).status, RequestStatus.beklemede);
+      }
+    });
+  });
+
+  group('Profil (iletişim bilgileri ve fotoğraf)', () {
+    // 1x1 piksel PNG.
+    const png =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+    test('telefon numarası tek biçime getirilir', () {
+      expect(DataServiceBase.normalizePhone('05321234567'), '0532 123 45 67');
+      expect(DataServiceBase.normalizePhone('+90 (532) 123-45-67'), '0532 123 45 67');
+      expect(DataServiceBase.normalizePhone('532 123 45 67'), '0532 123 45 67');
+      expect(DataServiceBase.normalizePhone('  '), '');
+      expect(() => DataServiceBase.normalizePhone('0532 12'), throwsStateError);
+      expect(() => DataServiceBase.normalizePhone('0932 123 45 67'), throwsStateError);
+      expect(() => DataServiceBase.normalizePhone('0532abc4567'), throwsStateError);
+    });
+
+    test('öğrenci kendi iletişim bilgisini günceller; kayda değer yazılmaz', () async {
+      final s = await serviceAs('ogrenci');
+      final me = s.sessionUser!;
+      final u = await s.updateContactInfo(me.id,
+          phone: '+90 533 111 22 33',
+          personalEmail: 'yeni@example.com',
+          address: 'Yeni adres',
+          emergencyName: 'Ayten Çelik',
+          emergencyPhone: '0500 000 00 09');
+      expect(u.phone, '0533 111 22 33');
+      expect((await s.getUser(me.id))!.personalEmail, 'yeni@example.com');
+      expect(s.sessionUser!.phone, '0533 111 22 33');
+
+      await expectLater(
+          s.updateContactInfo(me.id,
+              phone: '', personalEmail: 'bozuk@', address: '',
+              emergencyName: '', emergencyPhone: ''),
+          throwsA(isA<StateError>()));
+      // Yakın adı var ama telefonu yok
+      await expectLater(
+          s.updateContactInfo(me.id,
+              phone: '', personalEmail: '', address: '',
+              emergencyName: 'Biri', emergencyPhone: ''),
+          throwsA(isA<StateError>()));
+      // Başka öğrencinin bilgisi değiştirilemez
+      await expectLater(
+          s.updateContactInfo('o2',
+              phone: '', personalEmail: '', address: '',
+              emergencyName: '', emergencyPhone: ''),
+          throwsA(isA<AccessDenied>()));
+
+      await loginAs(s, 'sekreter');
+      final log = (await s.getAuditLog()).firstWhere((e) => e.action == 'iletisim_guncelle');
+      expect(log.detail, isNot(contains('0533')));
+      expect(log.detail, isNot(contains('yeni@example.com')));
+    });
+
+    test('iletişim bilgisini kendisi, danışmanı ve sekreter görür', () async {
+      final s = await serviceAs('hoca'); // h1 = Ali Çelik'in danışmanı
+      expect((await s.getUser('o1'))!.phone, isNotEmpty);
+      await loginAs(s, 'hoca2');
+      expect((await s.getUser('o1'))!.phone, isEmpty);
+      expect((await s.getUser('o1'))!.address, isEmpty);
+      await loginAs(s, 'sekreter');
+      expect((await s.getUser('o1'))!.emergencyPhone, isNotEmpty);
+    });
+
+    test('profil fotoğrafı: yükle, görüntüle, kaldır; yalnızca küçük JPEG/PNG',
+        () async {
+      final s = await serviceAs('ogrenci');
+      final me = s.sessionUser!;
+      expect(me.hasPhoto, isFalse);
+      final u = await s.setProfilePhoto(me.id, png);
+      expect(u.hasPhoto, isTrue);
+      expect(await s.getProfilePhoto(me.id), png);
+
+      // Resim olmayan dosya ve büyük dosya reddedilir
+      await expectLater(s.setProfilePhoto(me.id, 'aGVsbG8gd29ybGQ='),
+          throwsA(isA<StateError>()));
+      final big = List<int>.filled(DataServiceBase.maxPhotoBytes + 1, 0)
+        ..setAll(0, [0xFF, 0xD8, 0xFF]);
+      await expectLater(
+          s.setProfilePhoto(me.id, base64Encode(big)), throwsA(isA<StateError>()));
+      await expectLater(s.setProfilePhoto('o2', png), throwsA(isA<AccessDenied>()));
+
+      // Hoca görebilir; başka öğrenci göremez
+      await loginAs(s, 'hoca');
+      expect(await s.getProfilePhoto(me.id), png);
+      s.endSession();
+      final r = await s.authenticate('ogrenci', pw);
+      expect(r.success, isTrue);
+      await s.setProfilePhoto(me.id, null);
+      expect(s.sessionUser!.hasPhoto, isFalse);
+      expect(await s.getProfilePhoto(me.id), isNull);
+    });
+  });
+
+  group('Takvim, menü, anket, demo girişi (veritabanından)', () {
+    test('oturum açmadan takvim ve menü okunamaz', () async {
+      final s = await freshService();
+      await expectLater(s.getCalendarEvents(), throwsA(isA<AccessDenied>()));
+      await expectLater(
+          s.getMenus(DateTime(2026, 12, 1), DateTime(2026, 12, 31)),
+          throwsA(isA<AccessDenied>()));
+    });
+
+    test('takvim sıralı gelir; menü yalnızca istenen günleri içerir', () async {
+      final s = await serviceAs('ogrenci');
+      final events = await s.getCalendarEvents();
+      expect(events, isNotEmpty);
+      for (var i = 1; i < events.length; i++) {
+        expect(events[i].start.isBefore(events[i - 1].start), isFalse);
+      }
+      final menus = await s.getMenus(DateTime(2026, 12, 1), DateTime(2026, 12, 31));
+      expect(menus, isNotEmpty);
+      expect(menus.every((m) => m.date.month == 12 && m.date.weekday <= 5), isTrue);
+    });
+
+    test('anket: kayıtlı derse bir kez, 1-5 arası; cevap öğrenciye bağlanmaz',
+        () async {
+      final s = await serviceAs('ogrenci');
+      final me = s.sessionUser!;
+      final questions = await s.getSurveyQuestions();
+      expect(questions, hasLength(5));
+      final course = (await s.getEnrollments(studentId: me.id))
+          .firstWhere((e) => e.term == term && e.status.isActive)
+          .courseId;
+      final answers = List.filled(questions.length, 4);
+      await expectLater(s.submitSurvey(course, [1, 2]), throwsA(isA<StateError>()));
+      await s.submitSurvey(course, answers);
+      expect(await s.getCompletedSurveys(me.id), contains(course));
+      await expectLater(s.submitSurvey(course, answers), throwsA(isA<StateError>()));
+      // Kayıtlı olmadığı ders
+      await expectLater(s.submitSurvey('yok', answers), throwsA(isA<StateError>()));
+      // Hoca anket dolduramaz
+      await loginAs(s, 'hoca');
+      await expectLater(s.submitSurvey(course, answers), throwsA(isA<AccessDenied>()));
+    });
+
+    test('demo girişi yalnızca demo hesaplarına; kapatılınca çalışmaz', () async {
+      final s = await freshService();
+      final accounts = await s.getDemoAccounts();
+      expect(accounts.map((a) => a.role),
+          [UserRole.sekreter, UserRole.hoca, UserRole.ogrenci]);
+      final r = await s.demoLogin(accounts.last.userId);
+      expect(r.success, isTrue);
+      expect(s.sessionUser?.id, accounts.last.userId);
+      s.endSession();
+      // Demo listesinde olmayan hesap (ör. hoca2) şifresiz giremez.
+      final other = await s.demoLogin('h2');
+      expect(other.success, isFalse);
+      expect(s.sessionUser, isNull);
+    });
+
+    test('demo girişi kapalı sunucu: hesap listesi boş, giriş reddedilir', () async {
+      final store = await demoStore();
+      final s = StoreDataService(store)..demoLoginEnabled = false;
+      expect(await s.getDemoAccounts(), isEmpty);
+      expect((await s.demoLogin('o1')).success, isFalse);
+    });
+  });
+
   // ------------------------------------------------------------- Arayüz
   group('Arayüz', () {
     Future<void> pumpApp(WidgetTester tester, IDataService service, {bool dark = false}) async {
       final theme = ThemeProvider();
       if (dark) theme.toggle();
       await tester.pumpWidget(
+        // Uygulamadaki (main.dart) yapının aynısı.
         MultiProvider(
           providers: [
-            Provider<IDataService>.value(value: service),
+            ChangeNotifierProvider.value(value: DataSourceController.fixed(service)),
             ChangeNotifierProvider.value(value: theme),
-            ChangeNotifierProvider(create: (_) => AuthProvider(service)),
           ],
-          child: const ImuObsApp(),
+          child: const DataScope(child: ImuObsApp()),
         ),
       );
       await tester.pumpAndSettle();
@@ -547,6 +879,30 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('öğrenci profilinden telefonunu değiştirir (veriye yazılır)',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final service = await tester.runAsync(freshService);
+      await pumpApp(tester, service!);
+      await tester.tap(find.text('Öğrenci'));
+      await tester.pumpAndSettle();
+      final scope = ShellScope.maybeOf(tester.element(find.byType(Scaffold).first))!;
+      scope.open('profil');
+      await tester.pumpAndSettle();
+      expect(find.text('İletişim bilgileri'), findsOneWidget);
+      final phone = find.widgetWithText(TextFormField, 'Cep telefonu');
+      await tester.enterText(phone, '05339998877');
+      await tester.pump();
+      await tester.ensureVisible(find.text('Kaydet'));
+      await tester.tap(find.text('Kaydet'));
+      await tester.pumpAndSettle();
+      final saved = await tester.runAsync(() => service.getUser('o1'));
+      expect(saved!.phone, '0533 999 88 77');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('iki hatalı denemeden sonra doğrulama sorusu çıkar', (tester) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1;
@@ -583,6 +939,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Geçici şifrenizi değiştirin'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('sunucu adresi penceresi: adres denetimi', (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final service = await tester.runAsync(freshService);
+      await pumpApp(tester, service!);
+      final chip = find.textContaining('Veri: ');
+      expect(chip, findsOneWidget);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.enterText(
+          find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+          'ftp://yanlis');
+      await tester.tap(find.text('Bağlan'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Geçerli bir adres'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Vazgeç'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('demo düğmeleri veritabanındaki demo hesaplarından gelir',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final service = await tester.runAsync(freshService);
+      final accounts = await tester.runAsync(service!.getDemoAccounts);
+      expect(accounts!.map((a) => a.label), ['Sekreter', 'Akademisyen', 'Öğrenci']);
+      await pumpApp(tester, service);
+      for (final a in accounts) {
+        expect(find.text(a.label), findsOneWidget);
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    test('sunucu adresi düzenlenir (varsayılan kapı 8642)', () {
+      expect(normalizeServerAddress('192.168.1.20').toString(),
+          'http://192.168.1.20:8642');
+      expect(normalizeServerAddress(' http://10.0.0.5:9000 ').toString(),
+          'http://10.0.0.5:9000');
+      expect(normalizeServerAddress(''), isNull);
+      expect(normalizeServerAddress('ftp://x'), isNull);
     });
   });
 }

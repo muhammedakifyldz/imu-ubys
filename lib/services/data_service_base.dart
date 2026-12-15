@@ -1,4 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'dart:convert';
+import 'dart:math' show Random;
+
+import 'package:meta/meta.dart';
 
 import '../models/app_models.dart';
 import '../utils/grade_calculator.dart';
@@ -7,7 +10,6 @@ import '../utils/helpers.dart';
 import '../utils/registration_rules.dart';
 import '../utils/security.dart';
 import 'data_service.dart';
-import 'seed_data.dart';
 
 /// İş kurallarının TEK yeri (Template Method deseni).
 ///
@@ -49,17 +51,10 @@ abstract class DataServiceBase implements IDataService {
   // Başlatma
   // ===================================================================
 
+  /// Depoyu açar. Uygulamada sabit/örnek veri YOKTUR: tüm veriler
+  /// veritabanından gelir (demo verisi database/seed.sql ile yüklenir).
   @override
-  Future<void> init() async {
-    await openStore();
-    final existing = await rows('users');
-    if (existing.isEmpty) {
-      // İlk açılış: İMÜ örnek verileri yüklenir.
-      for (final entry in SeedData.build().entries) {
-        await putAll(entry.key, entry.value);
-      }
-    }
-  }
+  Future<void> init() => openStore();
 
   String get _now => DateTime.now().toIso8601String();
 
@@ -182,14 +177,64 @@ abstract class DataServiceBase implements IDataService {
       return const LoginResult.fail(
           'Kaydınız silindiği için sisteme giriş yapamazsınız.');
     }
+    return _startSession(user, 'Başarılı giriş');
+  }
+
+  Future<LoginResult> _startSession(User user, String detail) async {
     user
       ..failedLogins = 0
       ..lockedUntil = null
       ..lastLoginAt = _now;
     await put('users', user.toMap());
     _session = user;
-    await _audit('giris', 'Başarılı giriş');
+    await _audit('giris', detail);
     return LoginResult.ok(_redact(user));
+  }
+
+  // ===================================================================
+  // Demo girişi (sunum için)
+  // ===================================================================
+
+  /// Şifresiz demo girişine izin var mı? Sunucu `--demo-kapali` ile
+  /// başlatılırsa false olur ve giriş ekranındaki demo düğmeleri çalışmaz.
+  bool demoLoginEnabled = true;
+
+  @override
+  Future<List<DemoAccount>> getDemoAccounts() async {
+    if (!demoLoginEnabled) return const [];
+    final result = <DemoAccount>[];
+    for (final row in await rows('demo_accounts')) {
+      final user = await _rawUser(row['id'] as String);
+      if (user == null) continue;
+      // Oturum açılmadan görülebilir: yalnızca ad, kullanıcı adı ve rol.
+      result.add(DemoAccount(
+        userId: user.id,
+        username: user.username,
+        name: user.displayName,
+        role: user.role,
+        label: row['label'] as String,
+        position: (row['position'] as num?)?.toInt() ?? 0,
+      ));
+    }
+    return result..sort((a, b) => a.position.compareTo(b.position));
+  }
+
+  @override
+  Future<LoginResult> demoLogin(String userId) async {
+    if (!demoLoginEnabled) {
+      return const LoginResult.fail('Demo girişi bu sunucuda kapalı.');
+    }
+    // Yalnızca veritabanında demo olarak işaretlenmiş hesaplar.
+    if ((await rows('demo_accounts', where: {'id': userId})).isEmpty) {
+      return const LoginResult.fail('Bu hesap demo hesabı değil.');
+    }
+    final user = await _rawUser(userId);
+    if (user == null) return const LoginResult.fail('Demo hesabı bulunamadı.');
+    if (user.isStudent && user.status == StudentStatus.kayitSilindi) {
+      return const LoginResult.fail(
+          'Kaydınız silindiği için sisteme giriş yapamazsınız.');
+    }
+    return _startSession(user, 'Demo girişi');
   }
 
   @override
@@ -231,6 +276,120 @@ abstract class DataServiceBase implements IDataService {
     me.officeHours = text.trim();
     await put('users', me.toMap());
     _session = me;
+  }
+
+  /// Türkiye telefon numarası: "0532 123 45 67" biçimine çevirir; boş ise
+  /// boş döner, geçersizse StateError.
+  static String normalizePhone(String raw, {String label = 'Telefon'}) {
+    final t = raw.trim();
+    if (t.isEmpty) return '';
+    var d = t.replaceAll(RegExp(r'[\s().-]'), '');
+    if (d.startsWith('+')) d = d.substring(1);
+    if (!RegExp(r'^\d+$').hasMatch(d)) {
+      throw StateError('$label yalnızca rakam içermeli.');
+    }
+    if (d.length == 12 && d.startsWith('90')) d = d.substring(2);
+    if (d.length == 10 && !d.startsWith('0')) d = '0$d';
+    if (!RegExp(r'^0[2-5]\d{9}$').hasMatch(d)) {
+      throw StateError('$label geçersiz (ör. 0532 123 45 67).');
+    }
+    return '${d.substring(0, 4)} ${d.substring(4, 7)} ${d.substring(7, 9)} ${d.substring(9)}';
+  }
+
+  @override
+  Future<User> updateContactInfo(
+    String userId, {
+    required String phone,
+    required String personalEmail,
+    required String address,
+    required String emergencyName,
+    required String emergencyPhone,
+  }) async {
+    _selfOrSecretary(userId);
+    final user = await _rawUser(userId);
+    if (user == null) throw StateError('Kullanıcı bulunamadı.');
+    final mail = personalEmail.trim();
+    if (mail.isNotEmpty &&
+        (mail.length > 160 || !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(mail))) {
+      throw StateError('Kişisel e-posta adresi geçersiz.');
+    }
+    final addr = address.trim();
+    if (addr.length > 300) throw StateError('Adres en fazla 300 karakter olabilir.');
+    final eName = emergencyName.trim();
+    if (eName.length > 120) throw StateError('Yakın adı en fazla 120 karakter olabilir.');
+    final p = normalizePhone(phone);
+    final ep = normalizePhone(emergencyPhone, label: 'Acil durum telefonu');
+    if ((eName.isEmpty) != (ep.isEmpty)) {
+      throw StateError('Acil durumda aranacak kişinin adını ve telefonunu birlikte girin.');
+    }
+    final changed = <String>[
+      if (user.phone != p) 'telefon',
+      if (user.personalEmail != mail) 'kişisel e-posta',
+      if (user.address != addr) 'adres',
+      if (user.emergencyName != eName || user.emergencyPhone != ep) 'acil durum kişisi',
+    ];
+    user
+      ..phone = p
+      ..personalEmail = mail
+      ..address = addr
+      ..emergencyName = eName
+      ..emergencyPhone = ep;
+    if (changed.isNotEmpty) {
+      await put('users', user.toMap());
+      // Değerler kişisel veri olduğu için kayda yalnızca alan adları yazılır.
+      await _audit('iletisim_guncelle', '${user.displayName}: ${changed.join(', ')}');
+    }
+    if (_session?.id == user.id) _session = user;
+    return _redact(user);
+  }
+
+  static const int maxPhotoBytes = 512 * 1024;
+
+  @override
+  Future<User> setProfilePhoto(String userId, String? imageBase64) async {
+    _selfOrSecretary(userId);
+    final user = await _rawUser(userId);
+    if (user == null) throw StateError('Kullanıcı bulunamadı.');
+    if (imageBase64 == null || imageBase64.isEmpty) {
+      await remove('user_photos', {'id': userId});
+      user.photoUpdatedAt = null;
+    } else {
+      final List<int> bytes;
+      try {
+        bytes = base64Decode(imageBase64);
+      } on FormatException {
+        throw StateError('Fotoğraf okunamadı.');
+      }
+      if (bytes.length > maxPhotoBytes) {
+        throw StateError('Fotoğraf en fazla 512 KB olabilir.');
+      }
+      final jpeg = bytes.length > 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
+      final png = bytes.length > 8 &&
+          bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+      if (!jpeg && !png) throw StateError('Yalnızca JPEG veya PNG fotoğraf yüklenebilir.');
+      user.photoUpdatedAt = _now;
+      await put('user_photos', {
+        'id': userId,
+        'image': imageBase64,
+        'updatedAt': user.photoUpdatedAt,
+      });
+    }
+    await put('users', user.toMap());
+    await _audit(user.hasPhoto ? 'foto_yukle' : 'foto_kaldir', user.displayName);
+    if (_session?.id == user.id) _session = user;
+    return _redact(user);
+  }
+
+  @override
+  Future<String?> getProfilePhoto(String userId) async {
+    final me = _me();
+    final user = await _rawUser(userId);
+    if (user == null || !user.hasPhoto) return null;
+    if (user.role == UserRole.ogrenci && me.role == UserRole.ogrenci && me.id != userId) {
+      throw const AccessDenied('Başka bir öğrencinin fotoğrafı görüntülenemez.');
+    }
+    final r = await rows('user_photos', where: {'id': userId});
+    return r.isEmpty ? null : r.first['image'] as String?;
   }
 
   @override
@@ -310,6 +469,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<SystemSettings> getSettings() async {
+    _me();
     final r = await rows('settings', where: {'id': 'system'});
     return r.isEmpty ? SystemSettings() : SystemSettings.fromMap(r.first);
   }
@@ -396,6 +556,16 @@ abstract class DataServiceBase implements IDataService {
         ..failedLogins = 0
         ..lockedUntil = null
         ..lastLoginAt = null;
+      // İletişim bilgisi kişisel veridir; öğrencinin danışmanı da görür.
+      final isAdvisor = me != null && u.advisorId != null && u.advisorId == me.id;
+      if (!isAdvisor) {
+        copy
+          ..phone = ''
+          ..personalEmail = ''
+          ..address = ''
+          ..emergencyName = ''
+          ..emergencyPhone = '';
+      }
     }
     return copy;
   }
@@ -404,17 +574,22 @@ abstract class DataServiceBase implements IDataService {
   static const String passwordMask = '••••••';
 
   @override
-  Future<List<User>> getUsers({UserRole? role}) async =>
-      (await _rawUsers(role: role)).map(_redact).toList();
+  Future<List<User>> getUsers({UserRole? role}) async {
+    // Sunucuda bu liste ağa açıktır: oturumsuz kimse kişi listesini çekemez.
+    _me();
+    return (await _rawUsers(role: role)).map(_redact).toList();
+  }
 
   @override
   Future<User?> getUser(String id) async {
+    _me();
     final u = await _rawUser(id);
     return u == null ? null : _redact(u);
   }
 
   @override
   Future<User?> getUserByUsername(String username) async {
+    _me();
     final u = await _rawUserByUsername(username);
     return u == null ? null : _redact(u);
   }
@@ -449,7 +624,8 @@ abstract class DataServiceBase implements IDataService {
         ..lockedUntil = stored.lockedUntil
         ..lastLoginAt = stored.lastLoginAt
         ..credentialsSentAt = stored.credentialsSentAt
-        ..cardBalance = stored.cardBalance;
+        ..cardBalance = stored.cardBalance
+        ..photoUpdatedAt = stored.photoUpdatedAt;
       if (stored.id == me.id && user.role != stored.role) {
         throw const AccessDenied('Kendi rolünüzü değiştiremezsiniz.');
       }
@@ -573,6 +749,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<List<Classroom>> getClassrooms() async {
+    _me();
     final r = await rows('classrooms');
     return r.map(Classroom.fromMap).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -614,6 +791,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<List<Course>> getCourses({String? teacherId}) async {
+    _me();
     final r = await rows(
       'courses',
       where: teacherId == null ? const {} : {'teacherId': teacherId},
@@ -1342,6 +1520,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<GradingScheme> getGradingScheme(String courseId) async {
+    _me();
     final r = await rows('grading', where: {'id': courseId});
     return r.isEmpty
         ? GradingScheme.defaults(courseId)
@@ -1949,6 +2128,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<List<ExamSlot>> getExamSchedule() async {
+    _me();
     final r = await rows('exam_schedule');
     return r.map(ExamSlot.fromMap).toList()
       ..sort((a, b) => '${a.date} ${a.startTime}'.compareTo('${b.date} ${b.startTime}'));
@@ -2164,6 +2344,7 @@ abstract class DataServiceBase implements IDataService {
 
   @override
   Future<List<Announcement>> getAnnouncements() async {
+    _me();
     final r = await rows('announcements');
     return r.map(Announcement.fromMap).toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
@@ -2636,7 +2817,7 @@ abstract class DataServiceBase implements IDataService {
           'Güncel bakiye: ${Helpers.money(user.cardBalance)}',
       'kart',
     );
-    return user;
+    return _redact(user);
   }
 
   @override
@@ -2677,5 +2858,360 @@ abstract class DataServiceBase implements IDataService {
       ).toMap(),
     );
     return null;
+  }
+
+  // ===================================================================
+  // Akademik takvim, yemekhane menüsü, ders değerlendirme anketi
+  // ===================================================================
+
+  @override
+  Future<List<CalendarEvent>> getCalendarEvents() async {
+    _me();
+    return (await rows('calendar_events')).map(CalendarEvent.fromMap).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  @override
+  Future<List<DailyMenu>> getMenus(DateTime from, DateTime to) async {
+    _me();
+    final start = Helpers.dateKey(from);
+    final end = Helpers.dateKey(to);
+    return (await rows('meal_menus'))
+        .where((r) {
+          final id = r['id'] as String;
+          return id.compareTo(start) >= 0 && id.compareTo(end) <= 0;
+        })
+        .map(DailyMenu.fromMap)
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+  }
+
+  @override
+  Future<List<String>> getSurveyQuestions() async {
+    _me();
+    final r = await rows('survey_questions');
+    r.sort((a, b) => (a['position'] as num).compareTo(b['position'] as num));
+    return [for (final q in r) q['text'] as String];
+  }
+
+  static String _surveyKey(String studentId, String courseId, String term) =>
+      '$studentId|$courseId|$term';
+
+  @override
+  Future<List<String>> getCompletedSurveys(String studentId) async {
+    _selfOrSecretary(studentId);
+    final term = (await getSettings()).term;
+    return [
+      for (final r in await rows('survey_completions', where: {'studentId': studentId}))
+        if (r['term'] == term) r['courseId'] as String,
+    ];
+  }
+
+  @override
+  Future<void> submitSurvey(String courseId, List<int> answers) async {
+    final me = _me();
+    if (!me.isStudent) {
+      throw const AccessDenied('Anketi yalnızca öğrenciler doldurur.');
+    }
+    final term = (await getSettings()).term;
+    final enrolled = (await rows('enrollments', where: {
+      'studentId': me.id,
+      'courseId': courseId,
+    }))
+        .map(Enrollment.fromMap)
+        .any((e) => e.term == term && e.status.isActive);
+    if (!enrolled) throw StateError('Bu derse bu dönem kayıtlı değilsiniz.');
+    final key = _surveyKey(me.id, courseId, term);
+    if ((await rows('survey_completions', where: {'id': key})).isNotEmpty) {
+      throw StateError('Bu dersin anketini zaten doldurdunuz.');
+    }
+    final questions = await getSurveyQuestions();
+    if (answers.length != questions.length || answers.any((a) => a < 1 || a > 5)) {
+      throw StateError('Tüm soruları 1-5 arasında cevaplayın.');
+    }
+    // Cevap ANONİM kaydedilir; ayrıca yalnızca "doldurdu" bilgisi tutulur.
+    await put('survey_responses', {
+      'id': Helpers.newId('anket'),
+      'courseId': courseId,
+      'term': term,
+      'answers': jsonEncode(answers),
+      'createdOn': Helpers.dateKey(DateTime.now()),
+    });
+    await put('survey_completions', {
+      'id': key,
+      'studentId': me.id,
+      'courseId': courseId,
+      'term': term,
+    });
+  }
+
+  // ===================================================================
+  // Öğrenci İşleri: akademik takvim, re'sen ders kaydı, danışman atama,
+  // öğrenci talepleri
+  // ===================================================================
+
+  static const Set<String> calendarTypes = {'kayit', 'ders', 'sinav', 'tatil', 'diger'};
+
+  @override
+  Future<void> saveCalendarEvent(CalendarEvent event) async {
+    _secretary();
+    final title = event.title.trim();
+    if (title.length < 3) throw StateError('Etkinlik adı en az 3 karakter olmalı.');
+    if (!calendarTypes.contains(event.type)) {
+      throw StateError('Geçersiz etkinlik türü.');
+    }
+    if (event.end.isBefore(event.start)) {
+      throw StateError('Bitiş tarihi başlangıçtan önce olamaz.');
+    }
+    final isNew = event.id.isEmpty ||
+        (await rows('calendar_events', where: {'id': event.id})).isEmpty;
+    final saved = CalendarEvent(
+      id: event.id.isEmpty ? Helpers.newId('takvim') : event.id,
+      start: event.start,
+      end: event.end,
+      title: title,
+      type: event.type,
+      term: event.term ?? (await getSettings()).term,
+    );
+    await put('calendar_events', saved.toMap());
+    await _audit(isNew ? 'takvim_ekle' : 'takvim_guncelle',
+        '$title (${Helpers.formatDate(saved.start)} - ${Helpers.formatDate(saved.end)})');
+  }
+
+  @override
+  Future<void> deleteCalendarEvent(String id) async {
+    _secretary();
+    final r = await rows('calendar_events', where: {'id': id});
+    if (r.isEmpty) return;
+    await remove('calendar_events', {'id': id});
+    await _audit('takvim_sil', r.first['title'] as String);
+  }
+
+  @override
+  Future<void> assignCourse(String studentId, String courseId) async {
+    _secretary();
+    final student = await _rawUser(studentId);
+    if (student == null || student.role != UserRole.ogrenci) {
+      throw StateError('Öğrenci bulunamadı.');
+    }
+    if (student.status != StudentStatus.aktif) {
+      throw StateError('${student.name} aktif öğrenci değil '
+          '(${student.status.label}); ders kaydı yapılamaz.');
+    }
+    final courses = await _courseMap();
+    final course = courses[courseId];
+    if (course == null) throw StateError('Ders bulunamadı.');
+    final term = (await getSettings()).term;
+    final id = Enrollment.makeId(term, studentId, courseId);
+    final mine = (await _rawEnrollments(studentId: studentId))
+        .where((e) => e.term == term)
+        .toList();
+    final existing = mine.where((e) => e.id == id).firstOrNull;
+    if (existing != null && (existing.isActive || existing.status.isPending)) {
+      throw StateError('${student.name} bu derse zaten kayıtlı '
+          '(${existing.status.label}).');
+    }
+    final taken = (await _rawEnrollments(courseId: courseId))
+        .where((e) => e.term == term && e.isActive)
+        .length;
+    if (taken >= course.quota) {
+      throw StateError('${course.code} kontenjanı dolu ($taken/${course.quota}).');
+    }
+    final clash = RegistrationRules.conflictWith(course, [
+      for (final e in mine)
+        if (e.isActive && courses[e.courseId] != null) courses[e.courseId]!,
+    ]);
+    if (clash != null) {
+      throw StateError('Ders saati çakışıyor: ${clash.code} '
+          '(${clash.dayName} ${clash.timeRange}).');
+    }
+    final enrollment = Enrollment(
+      id: id,
+      studentId: studentId,
+      courseId: courseId,
+      term: term,
+      status: EnrollmentStatus.kayitli,
+      statusNote: 'Öğrenci İşleri tarafından kaydedildi',
+      scores: existing?.scores,
+      makeups: existing?.makeups,
+    );
+    await put('enrollments', enrollment.toMap());
+    await _notify(studentId, 'Ders kaydı',
+        '${course.code} ${course.name} dersine Öğrenci İşleri tarafından kaydınız yapıldı.',
+        'kayit');
+    await _audit('resen_kayit', '${student.name} » ${course.code}');
+  }
+
+  @override
+  Future<void> unassignCourse(String enrollmentId) async {
+    _secretary();
+    final r = await rows('enrollments', where: {'id': enrollmentId});
+    if (r.isEmpty) throw StateError('Kayıt bulunamadı.');
+    final e = Enrollment.fromMap(r.first);
+    if (e.term != (await getSettings()).term) {
+      throw StateError('Geçmiş dönem kaydı silinemez.');
+    }
+    if (e.scores.isNotEmpty) {
+      throw StateError('Notu girilmiş kayıt silinemez; öğrenci dersi '
+          'ekle-bırak ile bırakmalıdır.');
+    }
+    final course = (await _courseMap())[e.courseId];
+    final student = await _rawUser(e.studentId);
+    await remove('enrollments', {'id': enrollmentId});
+    await _notify(e.studentId, 'Ders kaydı silindi',
+        '${course?.code ?? e.courseId} dersindeki kaydınız Öğrenci İşleri tarafından silindi.',
+        'kayit');
+    await _audit('resen_kayit_sil',
+        '${student?.name ?? e.studentId} » ${course?.code ?? e.courseId}');
+  }
+
+  @override
+  Future<int> assignAdvisor(List<String> studentIds, String advisorId) async {
+    _secretary();
+    final advisor = await _rawUser(advisorId);
+    if (advisor == null || advisor.role != UserRole.hoca) {
+      throw StateError('Danışman olarak bir akademisyen seçin.');
+    }
+    var changed = 0;
+    final names = <String>[];
+    for (final id in studentIds.toSet()) {
+      final s = await _rawUser(id);
+      if (s == null || s.role != UserRole.ogrenci) {
+        throw StateError('Öğrenci bulunamadı: $id');
+      }
+      if (s.advisorId == advisorId) continue;
+      s.advisorId = advisorId;
+      await put('users', s.toMap());
+      await _notify(s.id, 'Danışmanınız değişti',
+          'Yeni danışmanınız: ${advisor.displayName}.', 'danisman');
+      names.add(s.name);
+      changed++;
+    }
+    if (changed > 0) {
+      await _notify(advisorId, 'Yeni danışman öğrencileri',
+          '$changed öğrenci danışmanlığınıza atandı: ${names.join(', ')}.',
+          'danisman');
+      await _audit('danisman_ata', '${advisor.displayName}: ${names.join(', ')}');
+    }
+    return changed;
+  }
+
+  /// ÇAP için GANO en az 3,00; yandal için 2,50; Erasmus için 2,20.
+  static double? requestMinGano(String kind, String subject) => switch (kind) {
+        'cap' => subject.contains('ÇAP') ? 3.0 : 2.5,
+        'erasmus' => 2.2,
+        _ => null,
+      };
+
+  static String _documentCode() {
+    final r = Random.secure();
+    return List.generate(4, (_) => '${r.nextInt(9000) + 1000}').join('-');
+  }
+
+  @override
+  Future<StudentRequest> submitStudentRequest(StudentRequest input) async {
+    final me = _me();
+    if (me.role != UserRole.ogrenci) {
+      throw const AccessDenied('Talepleri yalnızca öğrenciler oluşturur.');
+    }
+    final student = (await _rawUser(me.id))!;
+    if (!StudentRequest.kinds.containsKey(input.kind)) {
+      throw StateError('Geçersiz talep türü.');
+    }
+    final subject = input.subject.trim();
+    if (subject.isEmpty) throw StateError('Talep türünü seçin.');
+    final details = input.details.trim();
+    if (input.kind != 'belge' && details.isEmpty) {
+      throw StateError('Lütfen formu doldurun.');
+    }
+    if (details.length > 1000) throw StateError('Açıklama en fazla 1000 karakter olabilir.');
+    if (input.kind != 'belge' && student.status != StudentStatus.aktif) {
+      throw StateError('Kaydı aktif olmayan öğrenci başvuru yapamaz '
+          '(${student.status.label}).');
+    }
+    final mine = await getStudentRequests(studentId: me.id);
+    if (mine.any((r) => r.status.isOpen && r.kind == input.kind && r.subject == subject)) {
+      throw StateError('Bu konuda incelenen bir talebiniz zaten var.');
+    }
+    final minGano = requestMinGano(input.kind, subject);
+    if (minGano != null) {
+      final gano = _ganoOf(await _rawEnrollments(studentId: me.id), await _courseMap());
+      if (gano < minGano) {
+        throw StateError('$subject için GANO en az '
+            '${minGano.toStringAsFixed(2)} olmalı (sizin: ${gano.toStringAsFixed(2)}).');
+      }
+    }
+    final instant = input.kind == 'belge' && subject == StudentRequest.instantDocument;
+    final request = StudentRequest(
+      id: Helpers.newId('talep'),
+      studentId: me.id,
+      kind: input.kind,
+      subject: subject,
+      details: details,
+      status: instant ? RequestStatus.hazirlandi : RequestStatus.beklemede,
+      code: instant ? _documentCode() : null,
+      decidedBy: instant ? 'Otomatik (e-belge)' : null,
+      decidedAt: instant ? _now : null,
+    );
+    await put('student_requests', request.toMap());
+    if (!instant) {
+      await _notifyRole(UserRole.sekreter, 'Yeni öğrenci talebi',
+          '${student.name} (${student.studentNo}): ${request.kindLabel} - $subject',
+          'talep');
+    }
+    await _audit('talep_olustur', '${request.kindLabel}: $subject');
+    return request;
+  }
+
+  @override
+  Future<List<StudentRequest>> getStudentRequests({String? studentId}) async {
+    final me = _me();
+    if (me.role == UserRole.hoca) {
+      throw const AccessDenied('Öğrenci talepleri Öğrenci İşleri tarafından görülür.');
+    }
+    final id = me.role == UserRole.ogrenci ? me.id : studentId;
+    if (me.role == UserRole.ogrenci && studentId != null && studentId != me.id) {
+      throw const AccessDenied('Başka bir öğrencinin talepleri görüntülenemez.');
+    }
+    final r = await rows('student_requests', where: {if (id != null) 'studentId': id});
+    return r.map(StudentRequest.fromMap).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
+  @override
+  Future<void> decideStudentRequest(
+    String id, {
+    required bool approve,
+    String note = '',
+  }) async {
+    final me = _secretary();
+    final r = await rows('student_requests', where: {'id': id});
+    if (r.isEmpty) throw StateError('Talep bulunamadı.');
+    final req = StudentRequest.fromMap(r.first);
+    if (!req.status.isOpen) throw StateError('Bu talep zaten sonuçlandırıldı.');
+    if (!approve && note.trim().isEmpty) {
+      throw StateError('Ret gerekçesini yazın.');
+    }
+    req
+      ..status = !approve
+          ? RequestStatus.reddedildi
+          : (req.kind == 'belge' ? RequestStatus.hazirlandi : RequestStatus.onaylandi)
+      ..decisionNote = note.trim()
+      ..decidedBy = me.name
+      ..decidedAt = _now
+      ..code = approve && req.kind == 'belge' ? _documentCode() : req.code;
+    await put('student_requests', req.toMap());
+    final result = switch (req.status) {
+      RequestStatus.hazirlandi => 'belgeniz hazırlandı (doğrulama kodu: ${req.code})',
+      RequestStatus.onaylandi => 'onaylandı',
+      _ => 'reddedildi',
+    };
+    await _notify(req.studentId, 'Talebiniz sonuçlandı',
+        '${req.kindLabel} (${req.subject}) $result.'
+            '${req.decisionNote.isEmpty ? '' : ' Açıklama: ${req.decisionNote}'}',
+        'talep');
+    final student = await _rawUser(req.studentId);
+    await _audit('talep_karar',
+        '${student?.name ?? req.studentId}: ${req.kindLabel} - ${req.subject}: ${req.status.label}');
   }
 }

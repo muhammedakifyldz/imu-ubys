@@ -1,7 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- ÜBYS sunucusuna (bilgisayardaki server/bin/sunucu.dart) bağlanmak için. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- usesCleartextTraffic: ders projesinin sunucusu yerel ağda düz HTTP ile
+         çalışır (ör. http://192.168.1.20:8642). Gerçek bir sistemde HTTPS
+         kullanılır ve bu ayar kapatılır. -->
     <application
         android:label="İMÜ ÜBYS"
         android:name="${applicationName}"
+        android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

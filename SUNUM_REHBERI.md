@@ -13,29 +13,34 @@ sunumda gelebilecek soruları anlatır.
 
 | Rol | Yapabildikleri |
 |---|---|
-| **Sekreter (Öğrenci İşleri)** | Öğrenci ekleme / içe aktarma, geçici şifre gönderme, hesap kilidi açma, kayıt durumu (aktif, kayıt dondurdu, mezun, kaydı silindi); derslik, kontenjan, ders–hoca–derslik planlama; **kayıt dönemi** (kapalı / ders seçimi / ekle-bırak) ve **not giriş dönemi** (kapalı / yıl içi / final / bütünleme); danışman onaylı kayıtlar için kontenjan yerleştirmesi; **başvuru kararları** (Yönetim Kurulu: mazeret, itiraz, not düzeltme, kayıt dondurma); **sınav programı** (çakışma ve kapasite kontrolü); **mezuniyet kontrolü**; **işlem kayıtları (log)**; duyuru, e-posta kayıtları |
+| **Sekreter (Öğrenci İşleri)** | Akademisyenleri ve öğrencileri koordine eder. **Öğrenci ve akademisyen ekleme / düzenleme** (unvan, e-posta, bölüm, ofis saati), **re'sen ders kaydı** (kontenjan + saat çakışması denetimi) ve **toplu danışman atama**, **akademik takvim düzenleme**, **öğrenci talepleri** gelen kutusu (staj, ÇAP / yandal, Erasmus, belge; dilekçeler ve danışman onayındaki kayıtlar tek ekranda), öğrenci içe aktarma, geçici şifre gönderme, hesap kilidi açma, kayıt durumu (aktif, kayıt dondurdu, mezun, kaydı silindi); derslik, kontenjan, ders–hoca–derslik planlama; **kayıt dönemi** (kapalı / ders seçimi / ekle-bırak) ve **not giriş dönemi** (kapalı / yıl içi / final / bütünleme); danışman onaylı kayıtlar için kontenjan yerleştirmesi; **başvuru kararları** (Yönetim Kurulu: mazeret, itiraz, not düzeltme, kayıt dondurma); **sınav programı** (çakışma ve kapasite kontrolü); **mezuniyet kontrolü**; **işlem kayıtları (log)**; duyuru, e-posta kayıtları |
 | **Akademisyen** | Not girişi: değerlendirme planı (final %40-%60), **Kaydet ≠ İlan et**, her sınavı ayrı ilan, sonuçlandırma, bütünleme sütunu, mazeret notu, **not düzeltme talebi**, CSV kopyalama; **not itirazı incelemesi**; yoklama (fotoğraflı); **danışmanlık** (ders kaydı onayı / geri gönderme, ekle-bırak, danışman notları, transkript, mesaj); **ders izlencesi ve ofis saatleri**; sınav programı; online sınav; istatistik; duyuru; mesaj |
 | **Öğrenci** | Ders seçimi ve **danışman onayına gönderme** (kayıtlanma aşaması renkli), derslerim (yalnızca ilan edilmiş notlar, itiraz son günü, izlence, ofis saati), **dilekçeler** (mazeret, itiraz, kayıt dondurma), sınav programı, haftalık program, devamsızlık (%70 / %80), transkript (son not geçerli), diploma kontrol, online sınav, kart ve yemekhane, diğer ÜBYS hizmetleri |
 
-Mimari, `10.hafta.pdf` föyündeki IDataService + InMemory + SQLite yapısının genişletilmiş halidir.
+Mimari, `10.hafta.pdf` föyündeki IDataService yapısının **istemci–sunucu–veritabanı** biçimine
+genişletilmiş halidir: Flutter uygulaması → Dart backend API → PostgreSQL.
 
 ---
 
 ## 2. Çalıştırma
 
-* **Uygulama olarak (önerilen):** proje klasöründeki `UBYS_Baslat.bat` → Edge'de adres
+* **Veritabanı (bir kez):** `UBYS_Veritabani_Kur.bat` → PostgreSQL'i `C:\pgsql`'e kurar,
+  `ubys` veritabanını oluşturur, `database/schema.sql` + `database/seed.sql` yükler.
+* **Uygulama olarak (önerilen):** proje klasöründeki `UBYS_Baslat.bat` (PostgreSQL'i ve
+  sunucuyu da başlatır) → Edge'de adres
   çubuksuz uygulama penceresi açılır. `UBYS_Masaustu_Kisayolu.bat` masaüstüne simgeli
   kısayol ekler. Android için `UBYS_Android_APK.bat` (önce Android SDK kurulmalı, README'ye bakın).
 * Geliştirme sırasında:
 
 ```bash
 flutter pub get
-flutter run -d chrome   # Web: InMemoryDataService
-flutter run             # Android emülatör: SqliteDataService
+UBYS_Sunucu.bat         # PostgreSQL + backend API (port 8642)
+UBYS_Emulator.bat       # Sunucu + Android emülatörü + APK kurulumu (bkz. TELEFON_KURULUM.md)
+flutter run             # Android emülatör: http://10.0.2.2:8642 adresine bağlanır
 ```
 
 * Test edilen sürüm **Flutter 3.50.2 / Dart 3.14.2**. `flutter analyze` → *No issues found*,
-  `flutter test` → **40/40**, `flutter build web --no-web-resources-cdn` → başarılı.
+  `flutter test` → **128/128**, `flutter build web --no-web-resources-cdn` → başarılı.
 * Demo şifresi **`Demo1234`** (şifre politikasına uygun): `sekreter`, `hoca` (danışman),
   `hoca2`, `hoca3`, `ogrenci`. `250101004` (Kerem Tunç) kullanıcısının şifresi yoktur;
   sekreter gönderince girer ve ilk girişte şifresini değiştirmek zorundadır.
@@ -77,6 +82,11 @@ ekrandaydı. Başka üniversitelerin ÜBYS kullanım kılavuzlarını ve İMÜ y
 | Kayıt dondurma: dilekçe → birim → yönetim kurulu kararı | Uludağ Üniv. iş akış şeması | `PetitionsPage` + `decidePetition` |
 | Sınav notuna itiraz: öğretim elemanı inceler, yönetim kurulu karar verir | SDÜ itiraz iş akış şeması | `ObjectionReviewDialog` → `decidePetition` |
 | Maddi hata düzeltmesi yönetim kurulu kararıyla | Mevzuat (sınav yönetmeliği) | "Not düzeltme talebi" |
+| Öğrenci İşleri öğrenciyi derse doğrudan kaydedebilir (geç kayıt, kurul kararı); kontenjan ve saat çakışması denetlenir | Proliz / ÜBYS "Öğrenci Ders Kayıt İşlemleri (Öğrenci İşleri)" | `StudentAssignmentPage` → `assignCourse` / `unassignCourse` |
+| Danışman ataması bölüm sekreterliğince toplu yapılır; öğrenci ve danışmana bildirim gider | İBÜ ÜBYS kılavuzu, Proliz "Danışman Atama" | `StudentAssignmentPage` → `assignAdvisor` |
+| Belge talebi: öğrenci belgesi e-Devlet'teki gibi anında doğrulama kodlu; onaylı transkript vb. Öğrenci İşleri hazırlar | ÜBYS öğrenci kılavuzları | `DocumentRequestPage`, `StudentRequestsPage` |
+| Staj, ÇAP / yandal, Erasmus başvuruları Öğrenci İşleri'ne düşer; GANO şartı başvuruda denetlenir | İMÜ ÇAP-yandal ve Erasmus koşulları | `submitStudentRequest`, `requestMinGano` |
+| Akademik takvimi Öğrenci İşleri girer, herkes görür | Tüm ÜBYS'ler | `AcademicCalendarPage(canEdit: true)` |
 
 ### İMÜ yönetmeliğinden uygulanan kurallar (RG 13.08.2025, sayı 32985)
 
@@ -125,11 +135,13 @@ ekrandaydı. Başka üniversitelerin ÜBYS kullanım kılavuzlarını ve İMÜ y
 | Kim neyi değiştirdi bilinmiyordu | **İşlem kaydı (audit log)**: giriş, hatalı deneme, kilit, not kaydı/ilan/düzeltme, ayar, karar; şifre asla yazılmaz |
 | Yemek ücreti geçmiş/gelecek gün için ödenebiliyordu | Yalnızca bugün ve hafta içi |
 
-> **Dürüst sınırlama:** Bu uygulama tamamen istemcide (telefon/tarayıcı) çalışır. Servis
-> katmanındaki kontroller ekran hatalarına ve ekrandan yapılan kötüye kullanıma karşı korur;
-> ama veritabanı cihazdadır. Gerçek bir ÜBYS'de aynı kurallar **sunucuda** çalışır, iletişim
-> HTTPS ile yapılır ve veritabanı kullanıcıya hiç verilmez. Mimarimiz buna hazırdır:
-> `ApiDataService` yazılırsa kurallar sunucuya taşınır, ekranlar değişmez.
+> **Sunucu tarafı güvenlik:** İş kuralları ve yetki denetimi **sunucuda** çalışır; uygulama
+> veritabanına doğrudan bağlanmaz, yalnızca `POST /api` ile izin listesindeki işlemleri
+> çağırır. Her girişte 32 baytlık rastgele **oturum anahtarı** verilir (30 dk işlem yoksa
+> silinir); oturumsuz istek veri okuyamaz. Şifre özeti hiçbir yanıtta sunucudan çıkmaz
+> (kodlayıcıda ikinci bir maskeleme ağı var). PostgreSQL yalnızca `localhost`'u dinler,
+> uygulama kullanıcısı `ubys_app` rastgele şifrelidir. **Sınırlama:** yerel ders sunucusu düz
+> HTTP kullanır; gerçek bir üründe HTTPS gerekir.
 
 ---
 
@@ -149,16 +161,30 @@ ekrandaydı. Başka üniversitelerin ÜBYS kullanım kılavuzlarını ve İMÜ y
                         │ IDataService (sözleşme)     │ ← Repository Pattern
                         └──────────────┬──────────────┘
                         ┌──────────────▼──────────────┐
+                        │ ApiDataService              │  telefonda / tarayıcıda
+                        │ (oturum anahtarı, JSON)     │
+                        └──────────────┬──────────────┘
+                     HTTP POST /api    │  Android emülatör: 10.0.2.2:8642
+═══════════════════════════════════════╪═══════════ SUNUCU (server/) ════════
+                        ┌──────────────▼──────────────┐
+                        │ ApiServerCore               │ ← oturumlar, izin listesi,
+                        │ (her kullanıcıya bir servis)│   istek sırası
+                        └──────────────┬──────────────┘
+                        ┌──────────────▼──────────────┐
                         │ DataServiceBase             │ ← TÜM iş kuralları,
                         │ oturum + yetki + log        │   yetki ve işlem kaydı
-                        └───────┬──────────────┬──────┘   (Template Method)
-              ┌─────────────────▼──┐        ┌──▼──────────────────┐
-              │ InMemoryDataService │        │ SqliteDataService   │
-              │ Map tabloları (Web) │        │ 20 tablo (mobil)    │
-              └─────────────────────┘        └─────────────────────┘
-                 Alt sınıflar sadece 5 depolama işlemi yazar:
-                 openStore, rows, put, putAll, remove
+                        └──────────────┬──────────────┘   (Template Method)
+                        ┌──────────────▼──────────────┐
+                        │ PostgresRowStore            │ ← uygulama satırı ⇄
+                        │ (RowStore: 5 işlem)         │   normal tablolar
+                        └──────────────┬──────────────┘
+                        ┌──────────────▼──────────────┐
+                        │ PostgreSQL "ubys" (36 tablo)│  yalnızca localhost:5432
+                        └─────────────────────────────┘
 ```
+
+`RowStore` 5 işlemden oluşur (`open`, `rows`, `put`, `putAll`, `remove`). Testlerde aynı
+iş kuralları `MemoryRowStore` (bellekte) ile, gerçek kullanımda `PostgresRowStore` ile çalışır.
 
 **Akış örneği (not girişi ve ilan):** Hoca hücreye puan yazar → `GradeCalculator.evaluate`
 harfi canlı gösterir → **Kaydet** → `saveScores()` önce yetki (`_ownCourse`) ve not giriş
@@ -186,9 +212,22 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
 |---|---|
 | `data_service.dart` | **`IDataService`** sözleşmesi, `LoginResult`, `AccessDenied` |
 | `data_service_base.dart` | Oturum, yetki, işlem kaydı ve tüm iş kuralları |
-| `in_memory_data_service.dart` / `sqlite_data_service.dart` | Depolama (Web / mobil). SQLite sürüm 3 |
-| `db_schema.dart` | 20 tablonun tanımı (yeni: `registrations`, `petitions`, `audit_log`, `advisor_notes`, `exam_schedule`) ve indeksler |
-| `seed_data.dart` | Kurgusal demo verisi: ilan edilmiş / edilmemiş sınavlar, bekleyen mazeret ve itiraz, kayıt dondurma başvurusu, sınav programı, izlence |
+| `row_store.dart` | `RowStore` (5 depolama işlemi), `MemoryRowStore` (testler), `StoreDataService` |
+| `api_data_service.dart` | Uygulamanın sunucu istemcisi (HTTP, oturum anahtarı, oturum düşünce girişe dönüş) |
+| `api_server_core.dart` | Sunucu çekirdeği: oturumlar, izin verilen işlemler listesi, istek sırası |
+| `api_codec.dart` | Modellerin JSON'a çevrilmesi; şifre özetinin maskelenmesi |
+| `data_service_factory.dart` | Sunucu adresi (web: aynı adres, Android emülatör: `10.0.2.2`), adres değiştirme |
+
+### `server/` ve `database/`
+| Dosya | Görevi |
+|---|---|
+| `database/schema.sql` | PostgreSQL şeması: 36 tablo, ENUM, birincil / yabancı anahtar, CHECK, indeks |
+| `database/seed.sql` | Kurgusal demo verisi (ilan edilmiş / edilmemiş sınavlar, bekleyen mazeret ve itiraz, takvim, yemek menüsü, anket soruları, demo hesapları) |
+| `database/demo_data.dart` | `seed.sql`'in kaynağı ve testlerin verisi (uygulamaya girmez) |
+| `server/bin/sunucu.dart` | HTTP sunucusu: `POST /api`, `GET /api/durum`, web dosyaları |
+| `server/bin/src/postgres_row_store.dart` | Uygulama satırlarını normal tablolara çevirir (JOIN ile okur, transaction ile yazar) |
+| `server/bin/seed_uret.dart` | `seed.sql`'i üretir; her tabloyu geri okuyup doğrular |
+| `tools/veritabani_kur.ps1` | PostgreSQL kurulum / başlatma betiği (`UBYS_Veritabani_Kur.bat`) |
 
 ### `lib/utils/`
 | Dosya | Görevi |
@@ -217,7 +256,15 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
 | `common/petitions_page.dart` | Dilekçeler: öğrenci başvurur, hoca itirazı inceler, sekreter karar işler |
 | `common/exam_schedule_page.dart` | Sınav programı (sekreter düzenler; hoca ve öğrenci kendi sınavlarını görür) |
 | `secretary/registration_page.dart` | Kayıt dönemi + not giriş dönemi + final kuralı + dönem başlangıcı + yerleştirme |
-| `secretary/credentials_page.dart` | Giriş bilgileri, kilit açma, kayıt durumu |
+| `secretary/credentials_page.dart` | Öğrenci ekleme / düzenleme, giriş bilgileri, kilit açma, kayıt durumu |
+| `secretary/staff_page.dart` | Akademisyen ekleme / düzenleme / silme, ders ve danışman yükü |
+| `secretary/student_assignment_page.dart` | Re'sen ders kaydı ve toplu danışman atama |
+| `secretary/student_requests_page.dart` | Öğrenci talepleri gelen kutusu (talepler, dilekçeler, ders kaydı) |
+| `../login_screen.dart` + `../widgets/login_background.dart` | Giriş ekranı: logo, kütüphane fotoğrafı, alttan saydamlaşan dalgalı mavi alan, demo düğmeleri |
+| `../utils/app_images.dart` + `../widgets/slot_image.dart` | Ekran görselleri: uygulama içi / bulut / sunucu; bellek + disk önbelleği (ETag) |
+| `common/profile_page.dart` | Profilim: iletişim bilgileri formu, kamera / galeriden profil fotoğrafı |
+| `../widgets/profile_avatar.dart` | Profil fotoğrafı (yoksa baş harfler); bir kez indirir, bellekte tutar |
+| `common/academic_calendar_page.dart` | Akademik takvim (sekreter ekler / düzenler / siler) |
 | `secretary/graduation_page.dart` | Mezuniyet kontrolü |
 | `secretary/audit_log_page.dart` | İşlem kayıtları |
 | `teacher/gradebook_page.dart` | ÜBYS not girişi (ilan, kilit, bütünleme, mazeret, sonuçlandırma) |
@@ -242,12 +289,13 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
 | **setState** | Not tablosu, yoklama, filtreler, dilekçe formu |
 | **InheritedWidget** | `ShellScope` |
 | **FutureBuilder** | Future `initState`'te; yenilemede `setState(() => _future = _load())` |
-| **SQLite** | 20 tablo, parametreli `where`, `batch`, `onUpgrade` ile şema sürümü |
+| **PostgreSQL** | 36 tablo, birleşik (composite) yabancı anahtarlar, `ON DELETE CASCADE / RESTRICT / SET NULL`, ENUM, CHECK, parametreli sorgular (`$1`), transaction |
+| **HTTP / JSON** | `package:http` istemci, `dart:io` `HttpServer`, `Authorization: Bearer` oturum anahtarı |
 | **Dart 3** | Record (`(String, String, double?)`), pattern, `switch` ifadesi, enum + extension |
 | **Responsive tasarım** | ≥1000 px sabit sol menü; dar ekranda `NavigationBar` (alt çubuk) + Drawer; `LayoutBuilder` ile ızgara sütun sayısı; tablolar yatay kayar |
 | **Tema** | `ThemeData` + `ColorScheme.fromSeed`, bileşen temaları (`cardTheme`, `inputDecorationTheme`, `navigationBarTheme`...), açık/koyu |
 | **Asset** | `pubspec.yaml` → `fonts:` ile gömülü yazı tipi |
-| **Test** | Birim + servis + widget testleri (40) |
+| **Test** | Birim + servis + widget testleri; aynı test takımı bir de sunucu protokolü üzerinden çalışır (128) |
 
 ---
 
@@ -259,7 +307,12 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
    Kayıtları*: şifre maskeli. *Kayıt Dönemi*: **not giriş dönemi** (Yıl içi → Final →
    Bütünleme) ve "final %40-%60" anahtarı. *Başvurular*: Ece Polat'ın mazeretini karar
    numarasıyla kabul et. *Sınav Programı*: BIL303 finalini BIL301 ile aynı saate koymayı dene
-   → "Öğrenci çakışması". *Mezuniyet Kontrolü*, *İşlem Kayıtları* (az önceki işlemler).
+   → "Öğrenci çakışması". *Öğrenci Talepleri*: Zehra Koç'un onaylı transkriptini
+   **Belgeyi hazırla** (doğrulama kodu üretilir), Elif Arslan'ın staj başvurusunu onayla.
+   *Ders & Danışman Atama*: Mert Kılıç'ı bir derse kaydet (aynı saatteki ikinci derste
+   "Ders saati çakışıyor"), 1. sınıfları seçip danışman ata. *Akademik Takvim*: etkinlik
+   ekle. *Akademisyenler*: ofis saatini düzenle. *Mezuniyet Kontrolü*, *İşlem Kayıtları*
+   (az önceki işlemler).
 3. Çıkış yap, `250101004` + gönderilen şifre ile gir → **zorunlu şifre değişimi**.
 4. **Hoca** → *Not Girişi* BIL301: plan kilitli (ilan yapıldı), "Vize • ilan ✓"; Ödev 3
    kaydedilmiş ama ilan edilmemiş → başlıktaki **İlan et**. Final sütunu kilitli (yıl içi
@@ -272,7 +325,10 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
    final < 50 → FF. Sekreter **Bütünleme** dönemine geçer; hoca bütünleme sütununa not girer.
 7. **Öğrenci** → *Derslerim*: ilan edilmemiş not "İlan edilmedi", itiraz son günü, izlence;
    *Dilekçe / Başvurularım*: itiraz / mazeret / kayıt dondurma; *Sınav Programı*;
-   *Devamsızlık* (%70 / %80); *Transkript*.
+   *Devamsızlık* (%70 / %80); *Transkript*. *Profilim*: telefonu `+90 533 111 22 33`
+   yazıp kaydet → `0533 111 22 33` biçimine döner; kamera simgesiyle fotoğraf yükle →
+   sağ üstteki yuvarlak da fotoğraf olur. Hoca olarak girip danışmanın bu bilgileri
+   gördüğünü, başka bir hocanın göremediğini anlatın.
 8. Profil menüsünden koyu temayı açın; pencereyi daraltınca alt çubuğun belirdiğini
    gösterin. Masaüstü kısayolundan açılan uygulama penceresini ve simgeyi gösterin.
    Kodda `IDataService` → `DataServiceBase` → iki alt sınıf.
@@ -280,6 +336,22 @@ bildirim gönderir, 3 iş günlük itiraz süresi başlar → hücre kilitlenir.
 ---
 
 ## 9. Hocanın Sorabileceği Sorular
+
+> Veritabanıyla ilgili sorular (normalizasyon, anahtarlar, CASCADE, indeks...) ve ER
+> diyagramı: **[database/VERITABANI_ANLATIMI.md](database/VERITABANI_ANLATIMI.md)**.
+
+**Görseller buluttan geliyorsa her açılışta yeniden mi iniyor?** Hayır. Önce bellekte,
+sonra telefonun diskinde (küçük bir SQLite dosyası) aranır. Diskte varsa hemen gösterilir,
+arka planda sunucuya ETag ile "değişti mi?" diye sorulur; değişmediyse sunucu 304 döner
+ve veri inmez. Web'de bu işi tarayıcının önbelleği yapar (`Cache-Control`, `ETag`).
+
+**Profil fotoğrafı veritabanında nasıl duruyor?** `user_photos` tablosunda `BYTEA`
+(ikili veri) olarak; en fazla 512 KB (CHECK kısıtı). Uygulama fotoğrafı 512×512'ye
+küçültüp gönderir; sunucu dosyanın gerçekten JPEG/PNG olduğunu ilk baytlarından
+kontrol eder. Fotoğraf `users` tablosuna değil ayrı tabloya konuldu ki kullanıcı listesi
+çekilirken fotoğraflar boşuna taşınmasın. Telefon ve adres gibi kişisel bilgileri yalnızca
+öğrencinin kendisi, danışmanı ve Öğrenci İşleri görür; işlem kaydına değerler değil
+yalnızca "telefon değişti" gibi alan adları yazılır (KVKK).
 
 **S1. Repository Pattern'i neden kullandınız?**
 Ekranlar verinin nereden geldiğini bilmesin diye. Yarın REST API eklemek için
@@ -329,17 +401,21 @@ karar numarasıyla işler. Kabul edilen mazerette hocanın tablosunda o hücre (
 kabul edilen itirazda not otomatik düzelir ve harf yeniden hesaplanır. Hepsi log'a yazılır.
 
 **S11. SQL injection'a karşı?**
-Sorgular `where: 'id = ?', whereArgs: [...]` ile parametreli kurulur.
+Sunucudaki tüm sorgular parametrelidir (`WHERE id = $1`, değerler ayrı gönderilir). Sütun
+adları kullanıcıdan gelmez; uygulama veritabanına hiç bağlanmaz, yalnızca izin listesindeki
+API işlemlerini çağırabilir.
 
 **S12. E-posta ve Classroom gerçekten gönderiliyor mu?**
-Hayır; sunucu kullanılmaması şartı yüzünden e-postalar uygulama içindeki kutuya yazılır.
+Hayır; e-postalar veritabanındaki `emails` tablosuna yazılır ve uygulama içindeki kutuda görünür.
 Gerçek gönderim SMTP, Classroom ise Google OAuth gerektirir.
 
 **S13. `if (!mounted) return;` neden?**
 `await` sırasında ekran kapanmış olabilir; ölü `context` ile SnackBar hata verir.
 
 **S14. Nasıl test ettiniz?**
-`flutter test` → 40 test:
+`flutter test` → 128 test (servis ve widget testleri bir kez doğrudan, bir kez sunucu
+protokolü üzerinden çalışır). Ayrıca `seed_uret.dart` PostgreSQL'e yazılan her satırı geri
+okuyup karşılaştırır; uçtan uca HTTP ile giriş, not girişi, anket ve kart yüklemesi denendi:
 * **Not kuralları:** İMÜ harf aralıkları, final barajı, GR, bütünleme, DZ (4 / 2 hafta),
   son not GANO'su, koşullu geçme, plan doğrulaması.
 * **Güvenlik:** PBKDF2, şifre politikası, oturumsuz erişim, tek tip hata + 5 denemede kilit,
@@ -364,7 +440,8 @@ Web sürümü yazı tipini ve CanvasKit'i içinde taşıdığı için internetsi
 
 ## 10. Bilinen Sınırlamalar
 
-* Uygulama istemcide çalışır; gerçek güvenlik için aynı kurallar sunucuda çalışmalıdır (Bölüm 4).
+* Yerel sunucu düz HTTP kullanır (Android'de `usesCleartextTraffic`); gerçek üründe HTTPS gerekir.
+* Sunucu ve PostgreSQL bu bilgisayarda çalışır; telefon aynı Wi-Fi ağında olmalıdır.
 * Demo için geçici şifre sekreterin ekranında bir kez gösterilir; gerçek sistemde yalnızca
   öğrencinin e-postasına gider.
 * E-posta ve Classroom **simüle** edilir; bakiye yükleme demo ödemedir.
@@ -372,14 +449,14 @@ Web sürümü yazı tipini ve CanvasKit'i içinde taşıdığı için internetsi
 * Tarihe bağlı kurallar (itiraz 3 iş günü, mazeret süresi) gerçek saatle çalışır; demo
   verisinde BIL301 vizesi "dün" ilan edilmiş sayılır ki itiraz denenebilsin.
 * Örnek veride 240 AKTS'yi tamamlamış öğrenci olmadığı için mezuniyet sayfası eksikleri gösterir.
-* In-Memory modda (web / masaüstü penceresi) veriler sayfa yenilenince sıfırlanır;
-  Android APK'da SQLite ile kalıcıdır.
+* Veriler PostgreSQL'de kalıcıdır; `UBYS_Sunucu.bat sifirla` örnek verilere döndürür.
 * Android SDK `C:\Android\Sdk` klasörüne kuruldu. Flutter'ın Android derleyicisi proje
   yolundaki "İ" harfini okuyamadığı için `UBYS_Android_APK.bat` projeyi
   `C:\Android\derleme\imu_ubys` klasörüne kopyalayıp orada derler.
 * Windows `.exe` için ayrıca Visual Studio (C++ masaüstü) gerekir.
-* Masaüstü penceresi yerel bir Python sunucusuyla açılır; pencere kapatılınca küçültülmüş
-  sunucu penceresi de kapatılmalıdır.
+* Masaüstü penceresi ÜBYS sunucusunun verdiği web sürümüdür; pencere kapatılınca
+  küçültülmüş sunucu penceresi de kapatılmalıdır. PostgreSQL arka planda çalışmaya devam
+  eder (`C:\pgsql\bin\pg_ctl -D C:\pgsql\data stop` ile durdurulur).
 
 ---
 

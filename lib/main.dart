@@ -10,34 +10,52 @@ import 'screens/secretary/secretary_home.dart';
 import 'screens/student/student_home.dart';
 import 'screens/teacher/teacher_home.dart';
 import 'services/data_service.dart';
+import 'services/api_data_service.dart';
 import 'services/data_service_factory.dart';
-import 'services/in_memory_data_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Repository Pattern: platforma uygun servis seçilir.
-  IDataService dataService = createDataService();
-  try {
-    await dataService.init();
-  } catch (e) {
-    // In-Memory Fallback: SQLite açılamazsa uygulama yine de çalışır.
-    debugPrint('Veritabanı açılamadı, bellek servisine geçiliyor: $e');
-    dataService = InMemoryDataService();
-    await dataService.init();
-  }
+  // Repository Pattern: veri kaynağı seçilir (sunucu ya da cihazda).
+  final source = await DataSourceController.start();
+  final theme = ThemeProvider();
 
   runApp(
     MultiProvider(
       providers: [
-        // Servis tüm ekranlara Provider ile "enjekte" edilir.
-        Provider<IDataService>.value(value: dataService),
-        ChangeNotifierProvider(create: (_) => ThemeProvider()),
-        ChangeNotifierProvider(create: (_) => AuthProvider(dataService)),
+        ChangeNotifierProvider.value(value: source),
+        ChangeNotifierProvider.value(value: theme),
       ],
-      child: const ImuObsApp(),
+      child: const DataScope(child: ImuObsApp()),
     ),
   );
+}
+
+/// Seçili veri servisini ve oturum durumunu (AuthProvider) tüm ekranlara
+/// Provider ile "enjekte" eder. Veri kaynağı değişince (giriş ekranından
+/// sunucu seçilince) bu kapsam yeni servisle baştan kurulur.
+class DataScope extends StatelessWidget {
+  const DataScope({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = context.watch<DataSourceController>().service;
+    return MultiProvider(
+      key: ObjectKey(service),
+      providers: [
+        Provider<IDataService>.value(value: service),
+        ChangeNotifierProvider(create: (_) {
+          final auth = AuthProvider(service);
+          // Sunucudaki oturum düşerse kullanıcı giriş ekranına döner.
+          if (service is ApiDataService) service.onSessionLost = auth.sessionLost;
+          return auth;
+        }),
+      ],
+      child: child,
+    );
+  }
 }
 
 class ImuObsApp extends StatelessWidget {

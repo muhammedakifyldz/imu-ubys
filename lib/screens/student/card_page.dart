@@ -5,8 +5,9 @@ import '../../models/app_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/data_service.dart';
 import '../../utils/helpers.dart';
-import '../../utils/menu_generator.dart';
 import '../../widgets/common_widgets.dart';
+import '../../utils/app_images.dart';
+import '../../widgets/slot_image.dart';
 
 /// Öğrenci kartı ve yemekhane: bakiye (TL), para yükleme, güncel yemek
 /// ücreti, günün menüsü, aylık menü ve kart hareketleri.
@@ -23,7 +24,10 @@ class _Data {
   final User user;
   final SystemSettings settings;
   final List<CardTransaction> transactions;
-  _Data(this.user, this.settings, this.transactions);
+
+  /// Bugünün menüsü (veritabanında yoksa null).
+  final DailyMenu? todayMenu;
+  _Data(this.user, this.settings, this.transactions, this.todayMenu);
 }
 
 class _CardPageState extends State<CardPage> {
@@ -36,11 +40,27 @@ class _CardPageState extends State<CardPage> {
     'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
   ];
 
-  Future<_Data> _load() async => _Data(
-        await _service.getUser(widget.user.id) ?? widget.user,
-        await _service.getSettings(),
-        await _service.getCardTransactions(widget.user.id),
-      );
+  late Future<List<DailyMenu>> _menus = _loadMonth();
+
+  Future<_Data> _load() async {
+    final today = DateTime.now();
+    final menu = await _service.getMenus(today, today);
+    return _Data(
+      await _service.getUser(widget.user.id) ?? widget.user,
+      await _service.getSettings(),
+      await _service.getCardTransactions(widget.user.id),
+      menu.isEmpty ? null : menu.first,
+    );
+  }
+
+  /// Seçili ayın menüsü (yemekhane menüleri veritabanından gelir).
+  Future<List<DailyMenu>> _loadMonth() =>
+      _service.getMenus(_month, DateTime(_month.year, _month.month + 1, 0));
+
+  void _changeMonth(int delta) => setState(() {
+    _month = DateTime(_month.year, _month.month + delta);
+    _menus = _loadMonth();
+  });
 
   void _reload() {
     setState(() => _future = _load());
@@ -56,8 +76,10 @@ class _CardPageState extends State<CardPage> {
     try {
       final user = await _service.topUpCard(widget.user.id, amount);
       if (!mounted) return;
-      showMessage(context,
-          '${Helpers.money(amount)} yüklendi. Bakiye: ${Helpers.money(user.cardBalance)}');
+      showMessage(
+        context,
+        '${Helpers.money(amount)} yüklendi. Bakiye: ${Helpers.money(user.cardBalance)}',
+      );
       _reload();
     } catch (e) {
       if (mounted) {
@@ -75,13 +97,18 @@ class _CardPageState extends State<CardPage> {
     final ok = await confirm(
       context,
       title: 'Yemekhane girişi',
-      message: 'Bugünkü yemek için kartınızdan ${Helpers.money(price)} düşülecek.',
+      message:
+          'Bugünkü yemek için kartınızdan ${Helpers.money(price)} düşülecek.',
       okText: 'Öde',
     );
     if (!ok) return;
     final error = await _service.payMeal(widget.user.id, today);
     if (!mounted) return;
-    showMessage(context, error ?? 'Afiyet olsun! Ödeme alındı.', error: error != null);
+    showMessage(
+      context,
+      error ?? 'Afiyet olsun! Ödeme alındı.',
+      error: error != null,
+    );
     if (error == null) _reload();
   }
 
@@ -94,14 +121,14 @@ class _CardPageState extends State<CardPage> {
         if (state != null) return state;
         final data = snapshot.requireData;
         final today = DateTime.now();
-        final todayMenu = MenuGenerator.forDay(today);
-        final menus = MenuGenerator.monthly(_month);
+        final todayMenu = data.todayMenu;
         final price = data.settings.mealPrice;
         final meals = (data.user.cardBalance / price).floor();
 
         return PageBody(
           maxWidth: 900,
           children: [
+            const SlotBanner(ImageSlot.yemekhane),
             _StudentCard(user: data.user),
             const SizedBox(height: 12),
             Wrap(
@@ -136,11 +163,19 @@ class _CardPageState extends State<CardPage> {
                 ),
               ],
             ),
-            SectionHeader('Bugünün menüsü — ${Helpers.formatDate(today)}',
-                icon: Icons.restaurant_menu),
+            SectionHeader(
+              'Bugünün menüsü — ${Helpers.formatDate(today)}',
+              icon: Icons.restaurant_menu,
+            ),
             Card(
               child: today.weekday > 5
-                  ? const ListTile(title: Text('Hafta sonu yemekhane kapalıdır.'))
+                  ? const ListTile(
+                      title: Text('Hafta sonu yemekhane kapalıdır.'),
+                    )
+                  : todayMenu == null
+                  ? const ListTile(
+                      title: Text('Bugünün menüsü henüz girilmemiş.'),
+                    )
                   : Padding(
                       padding: const EdgeInsets.all(16),
                       child: Wrap(
@@ -153,7 +188,10 @@ class _CardPageState extends State<CardPage> {
                               label: Text(item),
                             ),
                           Chip(
-                            avatar: const Icon(Icons.local_fire_department, size: 16),
+                            avatar: const Icon(
+                              Icons.local_fire_department,
+                              size: 16,
+                            ),
                             label: Text('${todayMenu.calories} kcal'),
                           ),
                         ],
@@ -167,50 +205,71 @@ class _CardPageState extends State<CardPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    onPressed: () => setState(
-                        () => _month = DateTime(_month.year, _month.month - 1)),
+                    onPressed: () => _changeMonth(-1),
                     icon: const Icon(Icons.chevron_left),
                   ),
                   IconButton(
-                    onPressed: () => setState(
-                        () => _month = DateTime(_month.year, _month.month + 1)),
+                    onPressed: () => _changeMonth(1),
                     icon: const Icon(Icons.chevron_right),
                   ),
                 ],
               ),
             ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final m in menus)
-                  SizedBox(
-                    width: 210,
-                    child: Card(
-                      margin: EdgeInsets.zero,
-                      color: Helpers.dateKey(m.date) == Helpers.dateKey(today)
-                          ? Theme.of(context).colorScheme.secondaryContainer
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${Helpers.formatDate(m.date)} ${Helpers.weekdayName(m.date)}',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
+            FutureBuilder<List<DailyMenu>>(
+              future: _menus,
+              builder: (context, snap) {
+                final state = buildAsyncState(snap);
+                if (state != null) return state;
+                final menus = snap.requireData;
+                if (menus.isEmpty) {
+                  return const ListTile(
+                    title: Text('Bu ay için menü girilmemiş.'),
+                  );
+                }
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final m in menus)
+                      SizedBox(
+                        width: 210,
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          color:
+                              Helpers.dateKey(m.date) == Helpers.dateKey(today)
+                              ? Theme.of(context).colorScheme.secondaryContainer
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${Helpers.formatDate(m.date)} ${Helpers.weekdayName(m.date)}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                for (final item in m.items)
+                                  Text(
+                                    '• $item',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                Text(
+                                  '${m.calories} kcal',
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            for (final item in m.items)
-                              Text('• $item', style: Theme.of(context).textTheme.bodySmall),
-                            Text('${m.calories} kcal',
-                                style: Theme.of(context).textTheme.labelSmall),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-              ],
+                  ],
+                );
+              },
             ),
             const SectionHeader('Kart hareketleri', icon: Icons.receipt_long),
             if (data.transactions.isEmpty)
@@ -269,8 +328,13 @@ class _StudentCard extends StatelessWidget {
               children: [
                 Icon(Icons.school, color: Colors.white),
                 SizedBox(width: 8),
-                Text('İMÜ ÖĞRENCİ KARTI',
-                    style: TextStyle(fontWeight: FontWeight.bold, letterSpacing: 1)),
+                Text(
+                  'İMÜ ÖĞRENCİ KARTI',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
                 Spacer(),
                 Icon(Icons.contactless, color: Colors.white),
               ],
@@ -282,8 +346,14 @@ class _StudentCard extends StatelessWidget {
               style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 16),
-            Text(Helpers.upperTr(user.name), style: const TextStyle(letterSpacing: 1)),
-            Text(user.studentNo ?? '', style: const TextStyle(color: Colors.white70)),
+            Text(
+              Helpers.upperTr(user.name),
+              style: const TextStyle(letterSpacing: 1),
+            ),
+            Text(
+              user.studentNo ?? '',
+              style: const TextStyle(color: Colors.white70),
+            ),
           ],
         ),
       ),
@@ -339,11 +409,10 @@ class _TopUpDialogState extends State<_TopUpDialog> {
             TextField(
               controller: _custom,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Başka tutar (₺)',
+              decoration: const InputDecoration(labelText: 'Başka tutar (₺)'),
+              onChanged: (v) => setState(
+                () => _amount = double.tryParse(v.replaceAll(',', '.')),
               ),
-              onChanged: (v) =>
-                  setState(() => _amount = double.tryParse(v.replaceAll(',', '.'))),
             ),
             const SizedBox(height: 12),
             Text(
@@ -363,7 +432,9 @@ class _TopUpDialogState extends State<_TopUpDialog> {
           onPressed: _amount == null || _amount! <= 0
               ? null
               : () => Navigator.pop(context, _amount),
-          child: Text('Yükle${_amount == null ? '' : ' (${Helpers.money(_amount!)})'}'),
+          child: Text(
+            'Yükle${_amount == null ? '' : ' (${Helpers.money(_amount!)})'}',
+          ),
         ),
       ],
     );

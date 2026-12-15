@@ -7,6 +7,8 @@ analyzer:
     - ios/**
     - web/**
     - windows/**
+    # Sunucu ayrı bir Dart paketidir; kendi klasöründe dart analyze ile denetlenir.
+    - server/**
 
 linter:
   rules:

@@ -1,10 +1,17 @@
-import '../models/app_models.dart';
-import '../utils/grade_calculator.dart';
-import '../utils/helpers.dart';
-import '../utils/security.dart';
+// ignore_for_file: avoid_relative_lib_imports
+// Bu dosya UYGULAMANIN PARÇASI DEĞİLDİR: demo verisinin kaynağıdır.
+// * server/bin/seed_uret.dart bu verilerden database/seed.sql üretir.
+// * Testler bu verilerle iş kurallarını dener.
+// Uygulama verileri yalnızca sunucudan (PostgreSQL) okur.
+//
+// Göreli import: hem Flutter testleri hem sunucu (saf Dart) kullanabilsin.
+// Dışarıya yalnızca düz Map'ler verilir (model nesnesi değil).
+import '../lib/models/app_models.dart';
+import '../lib/utils/grade_calculator.dart';
+import '../lib/utils/helpers.dart';
+import '../lib/utils/security.dart';
 
-/// İMÜ Bilgisayar Mühendisliği örnek verileri. Her iki servis de (bellek ve
-/// SQLite) ilk açılışta bu verileri yükler.
+/// İMÜ Bilgisayar Mühendisliği örnek verileri (kurgusal).
 ///
 /// Demo hesapları (şifre hepsi için Demo1234 — şifre politikasına uygun):
 /// * sekreter  — Öğrenci İşleri
@@ -13,8 +20,8 @@ import '../utils/security.dart';
 /// * hoca3     — Prof. Dr. Ahmet Şahin
 /// * ogrenci   — Ali Çelik (3. sınıf, MAT101'den alttan)
 /// * diğer öğrenciler: kullanıcı adı = öğrenci numarası
-class SeedData {
-  SeedData._();
+class DemoData {
+  DemoData._();
 
   static const String demoPassword = 'Demo1234';
   static const String term = '2026-2027 Güz';
@@ -59,8 +66,22 @@ class SeedData {
       'card_tx': _cardTransactions().map((t) => t.toMap()).toList(),
       'registrations': _registrations(enrollments).map((r) => r.toMap()).toList(),
       'petitions': _petitions().map((p) => p.toMap()).toList(),
+      'student_requests': _requests().map((r) => r.toMap()).toList(),
       'advisor_notes': _advisorNotes().map((n) => n.toMap()).toList(),
       'exam_schedule': _examSchedule().map((x) => x.toMap()).toList(),
+      'calendar_events': _calendar().map((e) => e.toMap()).toList(),
+      'meal_menus': _menus().map((m) => m.toMap()).toList(),
+      'survey_questions': [
+        for (var i = 0; i < _surveyQuestions.length; i++)
+          {'id': 'q${i + 1}', 'position': i + 1, 'text': _surveyQuestions[i]},
+      ],
+      // Giriş ekranındaki hızlı demo düğmeleri (şifre tutulmaz; sunucu
+      // yalnızca bu tablodaki hesaplara şifresiz demo girişine izin verir).
+      'demo_accounts': [
+        {'id': 's1', 'label': 'Sekreter', 'position': 1},
+        {'id': 'h1', 'label': 'Akademisyen', 'position': 2},
+        {'id': 'o1', 'label': 'Öğrenci', 'position': 3},
+      ],
       'audit_log': [
         AuditEntry(
           id: 'log0',
@@ -136,8 +157,14 @@ class SeedData {
       staff('h3', 'Ahmet Şahin', 'hoca3', UserRole.hoca,
           title: 'Prof. Dr.', office: 'Pazartesi 15:00-16:30 • B-301'),
       // 3. sınıf
+      // İletişim bilgileri uydurmadır (0500 hattı ve example.com örnek amaçlıdır).
       student('o1', 'Ali Çelik', '220101001', 3, 'h1',
-          username: 'ogrenci', balance: 180),
+          username: 'ogrenci', balance: 180)
+        ..phone = '0500 000 00 01'
+        ..personalEmail = 'ali.celik@example.com'
+        ..address = 'Örnek Mah. Deneme Sok. No: 1, Üsküdar / İstanbul'
+        ..emergencyName = 'Ayten Çelik (annesi)'
+        ..emergencyPhone = '0500 000 00 02',
       student('o2', 'Elif Arslan', '220101002', 3, 'h1', balance: 260),
       student('o3', 'Burak Öztürk', '220101003', 3, 'h1', balance: 35),
       student('o4', 'Zehra Koç', '220101004', 3, 'h2'),
@@ -831,6 +858,51 @@ class SeedData {
     ];
   }
 
+  /// Öğrenci İşleri'ne gelen talepler (staj, Erasmus, belge).
+  static List<StudentRequest> _requests() => [
+        StudentRequest(
+          id: 'talep1',
+          studentId: 'o2',
+          kind: 'staj',
+          subject: '20 iş günü (Staj I)',
+          details: 'Kurum / şirket adı: Örnek Yazılım A.Ş.\n'
+              'Şehir ve başlangıç tarihi: İstanbul, 30.06.2027',
+          createdAt: '2026-12-10T10:15:00.000',
+        ),
+        StudentRequest(
+          id: 'talep2',
+          studentId: 'o4',
+          kind: 'belge',
+          subject: 'Transkript (onaylı)',
+          details: 'Burs başvurusu için',
+          createdAt: '2026-12-11T09:40:00.000',
+        ),
+        StudentRequest(
+          id: 'talep3',
+          studentId: 'o1',
+          kind: 'belge',
+          subject: StudentRequest.instantDocument,
+          status: RequestStatus.hazirlandi,
+          code: '4821-1937-5520-6014',
+          decidedBy: 'Otomatik (e-belge)',
+          createdAt: '2026-11-20T14:05:00.000',
+          decidedAt: '2026-11-20T14:05:00.000',
+        ),
+        StudentRequest(
+          id: 'talep4',
+          studentId: 'o6',
+          kind: 'erasmus',
+          subject: 'Bahar dönemi',
+          details: 'Tercih edilen üniversite: (örnek) Avrupa Teknik Üniversitesi\n'
+              'Yabancı dil puanı: 78',
+          status: RequestStatus.onaylandi,
+          decisionNote: 'Erasmus Koordinatörlüğü listesine eklendi.',
+          decidedBy: 'Ayşe Yılmaz',
+          createdAt: '2026-11-02T11:00:00.000',
+          decidedAt: '2026-11-05T15:30:00.000',
+        ),
+      ];
+
   static List<Petition> _petitions() => [
         Petition(
           id: 'p1',
@@ -960,4 +1032,196 @@ class SeedData {
             createdAt: '2026-12-0${i + 1}T12:10:00.000',
           ),
       ];
+
+  // ------------------------------------------------------------------
+  // Akademik takvim, yemekhane menüsü, anket soruları
+  // ------------------------------------------------------------------
+
+  /// 2026-2027 akademik takvimi (örnek).
+  static List<CalendarEvent> _calendar() => [
+      CalendarEvent(
+        id: 'takvim1',
+        start: DateTime(2026, 9, 14),
+        end: DateTime(2026, 9, 25),
+        title: 'Güz yarıyılı ders seçimi ve kayıt yenileme',
+        type: 'kayit',
+      ),
+      CalendarEvent(
+        id: 'takvim2',
+        start: DateTime(2026, 9, 28),
+        end: DateTime(2026, 9, 28),
+        title: 'Güz yarıyılı derslerin başlaması',
+        type: 'ders',
+      ),
+      CalendarEvent(
+        id: 'takvim3',
+        start: DateTime(2026, 10, 29),
+        end: DateTime(2026, 10, 29),
+        title: 'Cumhuriyet Bayramı',
+        type: 'tatil',
+      ),
+      CalendarEvent(
+        id: 'takvim4',
+        start: DateTime(2026, 11, 16),
+        end: DateTime(2026, 11, 27),
+        title: 'Ara sınavlar (vize)',
+        type: 'sinav',
+      ),
+      CalendarEvent(
+        id: 'takvim5',
+        start: DateTime(2026, 12, 7),
+        end: DateTime(2026, 12, 11),
+        title: 'Ekle-bırak haftası (danışman onaylı)',
+        type: 'kayit',
+      ),
+      CalendarEvent(
+        id: 'takvim6',
+        start: DateTime(2027, 1, 1),
+        end: DateTime(2027, 1, 1),
+        title: 'Yılbaşı',
+        type: 'tatil',
+      ),
+      CalendarEvent(
+        id: 'takvim7',
+        start: DateTime(2027, 1, 8),
+        end: DateTime(2027, 1, 8),
+        title: 'Güz yarıyılı derslerin sona ermesi',
+        type: 'ders',
+      ),
+      CalendarEvent(
+        id: 'takvim8',
+        start: DateTime(2027, 1, 11),
+        end: DateTime(2027, 1, 22),
+        title: 'Yarıyıl sonu (final) sınavları',
+        type: 'sinav',
+      ),
+      CalendarEvent(
+        id: 'takvim9',
+        start: DateTime(2027, 1, 27),
+        end: DateTime(2027, 1, 27),
+        title: 'Final notlarının ilanı için son gün',
+        type: 'sinav',
+      ),
+      CalendarEvent(
+        id: 'takvim10',
+        start: DateTime(2027, 2, 1),
+        end: DateTime(2027, 2, 5),
+        title: 'Bütünleme sınavları',
+        type: 'sinav',
+      ),
+      CalendarEvent(
+        id: 'takvim11',
+        start: DateTime(2027, 2, 8),
+        end: DateTime(2027, 2, 12),
+        title: 'Bahar yarıyılı ders seçimi',
+        type: 'kayit',
+      ),
+      CalendarEvent(
+        id: 'takvim12',
+        start: DateTime(2027, 2, 15),
+        end: DateTime(2027, 2, 15),
+        title: 'Bahar yarıyılı derslerin başlaması',
+        type: 'ders',
+      ),
+      CalendarEvent(
+        id: 'takvim13',
+        start: DateTime(2027, 4, 5),
+        end: DateTime(2027, 4, 16),
+        title: 'Bahar ara sınavları',
+        type: 'sinav',
+      ),
+      CalendarEvent(
+        id: 'takvim14',
+        start: DateTime(2027, 4, 23),
+        end: DateTime(2027, 4, 23),
+        title: 'Ulusal Egemenlik ve Çocuk Bayramı',
+        type: 'tatil',
+      ),
+      CalendarEvent(
+        id: 'takvim15',
+        start: DateTime(2027, 5, 19),
+        end: DateTime(2027, 5, 19),
+        title: 'Atatürk\'ü Anma, Gençlik ve Spor Bayramı',
+        type: 'tatil',
+      ),
+      CalendarEvent(
+        id: 'takvim16',
+        start: DateTime(2027, 6, 7),
+        end: DateTime(2027, 6, 18),
+        title: 'Bahar yarıyılı final sınavları',
+        type: 'sinav',
+      ),
+    ];
+
+  static const List<String> _surveyQuestions = [
+    'Dersin amacı ve içeriği dönem başında açıkça anlatıldı.',
+    'Öğretim elemanı derse hazırlıklı geldi.',
+    'Ders materyalleri öğrenmeme yardımcı oldu.',
+    'Sınavlar ders içeriğiyle uyumluydu.',
+    'Bu dersi diğer öğrencilere tavsiye ederim.',
+  ];
+
+  // Yemekhane menüsü: yemek listeleri günlere döngüsel dağıtılır (aynı gün
+  // için hep aynı menü). Gerçek sistemde SKS birimi girer.
+  static const _soups = [
+    'Mercimek Çorbası',
+    'Ezogelin Çorbası',
+    'Yayla Çorbası',
+    'Domates Çorbası',
+    'Tarhana Çorbası',
+    'Sebze Çorbası',
+    'Şehriye Çorbası',
+  ];
+  static const _mains = [
+    'Tavuk Sote',
+    'Etli Kuru Fasulye',
+    'İzmir Köfte',
+    'Fırın Tavuk Baget',
+    'Etli Nohut',
+    'Karnıyarık',
+    'Orman Kebabı',
+    'Sebzeli Tavuk Güveç',
+    'Kıymalı Ispanak',
+    'Mantı',
+    'Hünkâr Beğendi',
+  ];
+  static const _sides = [
+    'Pirinç Pilavı',
+    'Bulgur Pilavı',
+    'Makarna',
+    'Patates Püresi',
+    'Şehriyeli Pilav',
+    'Cacık',
+  ];
+  static const _desserts = [
+    'Sütlaç',
+    'Mevsim Meyvesi',
+    'Revani',
+    'Ayran',
+    'Yoğurt',
+    'Supangle',
+    'Şekerpare',
+    'Salata',
+  ];
+
+
+  /// Eylül 2026 - Haziran 2027 arası hafta içi günlerin menüsü.
+  static List<DailyMenu> _menus() {
+    final result = <DailyMenu>[];
+    for (var d = DateTime(2026, 9, 1);
+        d.isBefore(DateTime(2027, 7, 1));
+        d = DateTime(d.year, d.month, d.day + 1)) {
+      if (d.weekday > 5) continue;
+      final seed = d.year * 372 + d.month * 31 + d.day;
+      result.add(DailyMenu(
+        date: d,
+        soup: _soups[seed % _soups.length],
+        main: _mains[(seed * 7) % _mains.length],
+        side: _sides[(seed * 3) % _sides.length],
+        dessert: _desserts[(seed * 5) % _desserts.length],
+        calories: 850 + (seed * 37) % 400,
+      ));
+    }
+    return result;
+  }
 }

@@ -17,7 +17,7 @@ set FLUTTER=flutter
 where flutter >nul 2>nul || set FLUTTER=C:\src\flutter\bin\flutter.bat
 
 echo Proje derleme klasörüne kopyalanıyor...
-robocopy "%~dp0." "%BUILD_DIR%" /MIR /XD build .dart_tool .idea "%~dp0android\.gradle" "%~dp0windows\flutter\ephemeral" /NFL /NDL /NJH /NJS /NP >nul
+robocopy "%~dp0." "%BUILD_DIR%" /MIR /XD build .dart_tool .idea "%~dp0server" "%~dp0android\.gradle" "%~dp0windows\flutter\ephemeral" /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 (
   echo Kopyalama başarısız oldu.
   pause

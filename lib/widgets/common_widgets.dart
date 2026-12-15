@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_models.dart';
 import '../services/data_service.dart';
 import '../utils/registration_rules.dart';
+import '../utils/app_images.dart';
+import 'slot_image.dart';
 
 /// FutureBuilder içinde tekrar eden "yükleniyor / hata" durumlarını yönetir.
 /// Veri hazırsa null döner ve ekran kendi içeriğini çizer.
@@ -238,7 +240,13 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 56, color: scheme.outline),
+            // Görsel eklenmişse küçük çizim, yoksa simge.
+            SlotImage(
+              ImageSlot.bosListe,
+              fit: BoxFit.contain,
+              fallback: Icon(icon, size: 56, color: scheme.outline),
+              builder: (_, image) => SizedBox(width: 132, height: 132, child: image),
+            ),
             const SizedBox(height: 12),
             Text(
               message,

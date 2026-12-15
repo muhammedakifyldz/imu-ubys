@@ -1,3 +1,5 @@
+import 'user.dart';
+
 /// Kayıt döneminin aşaması (sekreter belirler).
 enum RegistrationPhase { kapali, dersSecimi, ekleBirak }
 
@@ -146,6 +148,7 @@ class CardTransaction {
 }
 
 /// Yemekhanenin bir günlük menüsü.
+/// Yemekhane günlük menüsü (veritabanında gün başına bir satır).
 class DailyMenu {
   final DateTime date;
   final String soup;
@@ -164,4 +167,112 @@ class DailyMenu {
   });
 
   List<String> get items => [soup, main, side, dessert];
+
+  /// Satır kimliği: yyyy-MM-dd
+  String get id =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}'
+      '-${date.day.toString().padLeft(2, '0')}';
+
+  factory DailyMenu.fromMap(Map<String, dynamic> map) => DailyMenu(
+        date: DateTime.parse(map['id'] as String),
+        soup: map['soup'] as String,
+        main: map['main'] as String,
+        side: map['side'] as String,
+        dessert: map['dessert'] as String,
+        calories: (map['calories'] as num).toInt(),
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'soup': soup,
+        'main': main,
+        'side': side,
+        'dessert': dessert,
+        'calories': calories,
+      };
+}
+
+/// Akademik takvim etkinliği (kayıt haftası, sınavlar, tatiller...).
+class CalendarEvent {
+  const CalendarEvent({
+    required this.id,
+    required this.start,
+    required this.end,
+    required this.title,
+    required this.type,
+    this.term,
+  });
+
+  final String id;
+  final DateTime start;
+  final DateTime end;
+  final String title;
+
+  /// 'kayit', 'ders', 'sinav', 'tatil', 'diger'
+  final String type;
+
+  /// Ait olduğu dönem (ör. "2026-2027 Güz"); genel etkinlikte null.
+  final String? term;
+
+  static String _day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}'
+      '-${d.day.toString().padLeft(2, '0')}';
+
+  factory CalendarEvent.fromMap(Map<String, dynamic> map) => CalendarEvent(
+        id: map['id'] as String,
+        start: DateTime.parse(map['start'] as String),
+        end: DateTime.parse(map['end'] as String),
+        title: map['title'] as String,
+        type: map['type'] as String,
+        term: map['term'] as String?,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'term': term,
+        'title': title,
+        'type': type,
+        'start': _day(start),
+        'end': _day(end),
+      };
+}
+
+/// Giriş ekranındaki hızlı demo girişinin hesabı (veritabanındaki
+/// demo_accounts tablosundan; şifre içermez).
+class DemoAccount {
+  const DemoAccount({
+    required this.userId,
+    required this.username,
+    required this.name,
+    required this.role,
+    required this.label,
+    this.position = 0,
+  });
+
+  final String userId;
+  final String username;
+  final String name;
+  final UserRole role;
+
+  /// Düğme yazısı (ör. "Öğrenci").
+  final String label;
+  final int position;
+
+  factory DemoAccount.fromMap(Map<String, dynamic> map) => DemoAccount(
+        userId: map['id'] as String,
+        username: map['username'] as String,
+        name: map['name'] as String,
+        role: UserRole.values.byName(map['role'] as String),
+        label: map['label'] as String,
+        position: (map['position'] as num?)?.toInt() ?? 0,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'id': userId,
+        'username': username,
+        'name': name,
+        'role': role.name,
+        'label': label,
+        'position': position,
+      };
 }

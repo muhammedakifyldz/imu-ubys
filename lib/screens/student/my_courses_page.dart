@@ -8,6 +8,8 @@ import '../../utils/helpers.dart';
 import '../../widgets/common_widgets.dart';
 import '../common/petitions_page.dart';
 import 'student_snapshot.dart';
+import '../../utils/app_images.dart';
+import '../../widgets/slot_image.dart';
 
 /// Derslerim: bu dönem kayıtlı olunan dersler. Bir derse dokununca o dersin
 /// değerlendirme bileşenleri ve notları açılır:
@@ -63,6 +65,7 @@ class _MyCoursesPageState extends State<MyCoursesPage> {
           child: PageBody(
             maxWidth: 900,
             children: [
+              const SlotBanner(ImageSlot.derslerim),
               Text(
                 '${snap.settings.term} • ${active.length} ders • '
                 '${snap.activeEcts} AKTS',

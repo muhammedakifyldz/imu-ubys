@@ -48,9 +48,8 @@ class AccessDenied implements Exception {
 /// kaynağı değişse bile tek satır ekran kodu değişmez.
 ///
 /// Uygulamalar:
-/// * [InMemoryDataService] — web / Chrome demo (bellekte)
-/// * [SqliteDataService]   — Android / iOS (kalıcı sqflite)
-/// İkisi de iş kurallarını [DataServiceBase]'ten devralır.
+/// * [ApiDataService]   — uygulama: her çağrı sunucuya (backend API) gider
+/// * [StoreDataService] — sunucu: iş kuralları ([DataServiceBase]) + PostgreSQL
 ///
 /// GÜVENLİK: Yazma işlemleri oturumdaki kullanıcının ([sessionUser]) rolüne
 /// ve sahipliğine göre servis katmanında da denetlenir (ör. hoca yalnızca
@@ -73,6 +72,24 @@ abstract class IDataService {
 
   /// Hoca: ofis (görüşme) saatlerini günceller.
   Future<void> updateOfficeHours(String text);
+
+  /// Profil: iletişim bilgileri. Kişi kendisininkini, Öğrenci İşleri
+  /// herkesinkini değiştirir. Telefonlar "0532 123 45 67" biçimine çevrilir.
+  Future<User> updateContactInfo(
+    String userId, {
+    required String phone,
+    required String personalEmail,
+    required String address,
+    required String emergencyName,
+    required String emergencyPhone,
+  });
+
+  /// Profil fotoğrafı (JPEG / PNG, base64, en fazla 512 KB); null = kaldır.
+  Future<User> setProfilePhoto(String userId, String? imageBase64);
+
+  /// Profil fotoğrafı (base64) ya da null. Öğrencinin fotoğrafını kendisi ve
+  /// personel görür; personelin fotoğrafını herkes görür.
+  Future<String?> getProfilePhoto(String userId);
 
   /// Sekreter: kilitli hesabın kilidini açar.
   Future<void> unlockUser(String userId);
@@ -269,4 +286,54 @@ abstract class IDataService {
 
   /// Yemek ücretini karttan düşer. Bakiye yetersizse hata mesajı döner.
   Future<String?> payMeal(String userId, DateTime day);
+
+  /// [from] - [to] (dahil) arasındaki günlerin yemekhane menüsü.
+  Future<List<DailyMenu>> getMenus(DateTime from, DateTime to);
+
+  // ---------------------------------------------------- Akademik takvim
+  Future<List<CalendarEvent>> getCalendarEvents();
+
+  // ------------------------------------------- Ders değerlendirme anketi
+  Future<List<String>> getSurveyQuestions();
+
+  /// Öğrencinin bu dönem anketini doldurduğu derslerin kimlikleri.
+  Future<List<String>> getCompletedSurveys(String studentId);
+
+  /// Cevaplar (her soru için 1-5) anonim kaydedilir; ders başına bir kez.
+  Future<void> submitSurvey(String courseId, List<int> answers);
+
+  // ------------------------------------------------------ Demo girişi
+  /// Giriş ekranındaki hızlı giriş düğmeleri (oturum gerekmez).
+  Future<List<DemoAccount>> getDemoAccounts();
+
+  /// Yalnızca demo olarak işaretli hesaba şifresiz giriş (sunum için).
+  Future<LoginResult> demoLogin(String userId);
+
+  // ------------------------------------------- Öğrenci İşleri (sekreter)
+  /// Akademik takvime etkinlik ekler / günceller (yalnızca sekreter).
+  Future<void> saveCalendarEvent(CalendarEvent event);
+  Future<void> deleteCalendarEvent(String id);
+
+  /// Re'sen ders kaydı: öğrenciyi bu dönem bir derse doğrudan kaydeder
+  /// (kontenjan, saat çakışması ve öğrenci durumu denetlenir).
+  Future<void> assignCourse(String studentId, String courseId);
+
+  /// Re'sen kaydı geri alır. Notu girilmiş kayıt silinemez.
+  Future<void> unassignCourse(String enrollmentId);
+
+  /// Toplu danışman atama; değişen öğrenci sayısını döndürür.
+  Future<int> assignAdvisor(List<String> studentIds, String advisorId);
+
+  /// Öğrenci: staj / ÇAP-yandal / Erasmus başvurusu ya da belge talebi.
+  Future<StudentRequest> submitStudentRequest(StudentRequest request);
+
+  /// Öğrenci kendi taleplerini, sekreter tüm talepleri görür.
+  Future<List<StudentRequest>> getStudentRequests({String? studentId});
+
+  /// Sekreter: talebi sonuçlandırır (belge talebinde onay = belge hazır).
+  Future<void> decideStudentRequest(
+    String id, {
+    required bool approve,
+    String note = '',
+  });
 }

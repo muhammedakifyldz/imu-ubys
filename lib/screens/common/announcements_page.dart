@@ -6,6 +6,8 @@ import '../../services/data_queries.dart';
 import '../../services/data_service.dart';
 import '../../utils/helpers.dart';
 import '../../widgets/common_widgets.dart';
+import '../../utils/app_images.dart';
+import '../../widgets/slot_image.dart';
 
 /// Duyurular — üç rol de kullanır.
 ///
@@ -106,6 +108,7 @@ class _AnnouncementsPageState extends State<AnnouncementsPage> {
             child: PageBody(
               maxWidth: 820,
               children: [
+                const SlotBanner(ImageSlot.duyurular),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,

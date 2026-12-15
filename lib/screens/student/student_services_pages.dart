@@ -11,27 +11,6 @@ import '../../utils/helpers.dart';
 import '../../widgets/common_widgets.dart';
 import 'student_snapshot.dart';
 
-/// Öğrenciye başvuru/talep onayı e-postası gönderir (E-posta kutusunda görünür).
-Future<void> _confirmationMail(
-  BuildContext context,
-  User user,
-  String subject,
-  String body,
-) {
-  return context.read<IDataService>().sendEmails([
-    EmailMessage(
-      id: Helpers.newId('mail'),
-      toUserId: user.id,
-      toAddress: user.email,
-      fromName: 'İMÜ ÜBYS',
-      subject: subject,
-      body: body,
-      category: 'basvuru',
-      createdAt: DateTime.now().toIso8601String(),
-    ),
-  ]);
-}
-
 // =====================================================================
 // Diploma Kontrol
 // =====================================================================
@@ -144,23 +123,28 @@ class SurveysPage extends StatefulWidget {
   State<SurveysPage> createState() => _SurveysPageState();
 }
 
+class _SurveyData {
+  _SurveyData(this.snapshot, this.questions, this.done);
+  final StudentSnapshot snapshot;
+  final List<String> questions;
+  final Set<String> done;
+}
+
 class _SurveysPageState extends State<SurveysPage> {
-  /// Oturum boyunca doldurulan anketler (anonim; kişiyle eşleştirilmez).
-  static final Set<String> _done = {};
+  late final IDataService _service = context.read<IDataService>();
 
-  late final Future<StudentSnapshot> _future =
-      StudentSnapshot.load(context.read<IDataService>(), widget.user);
+  /// Sorular ve "doldurdum" bilgisi veritabanından gelir; cevaplar sunucuda
+  /// ANONİM saklanır (öğrenciyle eşleştirilmez).
+  late Future<_SurveyData> _future = _load();
 
-  static const _questions = [
-    'Dersin amacı ve içeriği dönem başında açıkça anlatıldı.',
-    'Öğretim elemanı derse hazırlıklı geldi.',
-    'Ders materyalleri öğrenmeme yardımcı oldu.',
-    'Sınavlar ders içeriğiyle uyumluydu.',
-    'Bu dersi diğer öğrencilere tavsiye ederim.',
-  ];
+  Future<_SurveyData> _load() async => _SurveyData(
+        await StudentSnapshot.load(_service, widget.user),
+        await _service.getSurveyQuestions(),
+        (await _service.getCompletedSurveys(widget.user.id)).toSet(),
+      );
 
-  Future<void> _fill(Course c) async {
-    final answers = List<int>.filled(_questions.length, 0);
+  Future<void> _fill(Course c, List<String> questions) async {
+    final answers = List<int>.filled(questions.length, 0);
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -174,9 +158,9 @@ class _SurveysPageState extends State<SurveysPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text('1 = Kesinlikle katılmıyorum, 5 = Kesinlikle katılıyorum'),
-                  for (var i = 0; i < _questions.length; i++) ...[
+                  for (var i = 0; i < questions.length; i++) ...[
                     const SizedBox(height: 12),
-                    Text('${i + 1}. ${_questions[i]}'),
+                    Text('${i + 1}. ${questions[i]}'),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 6,
@@ -208,18 +192,23 @@ class _SurveysPageState extends State<SurveysPage> {
       ),
     );
     if (ok != true || !mounted) return;
-    setState(() => _done.add('${widget.user.id}_${c.id}'));
-    showMessage(context, 'Teşekkürler! Anketiniz anonim olarak kaydedildi.');
+    final saved = await runGuarded(
+      context,
+      () => _service.submitSurvey(c.id, answers),
+      success: 'Teşekkürler! Anketiniz anonim olarak kaydedildi.',
+    );
+    if (saved && mounted) setState(() => _future = _load());
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<StudentSnapshot>(
+    return FutureBuilder<_SurveyData>(
       future: _future,
       builder: (context, snapshot) {
         final state = buildAsyncState(snapshot);
         if (state != null) return state;
-        final courses = snapshot.requireData.activeCourses;
+        final data = snapshot.requireData;
+        final courses = data.snapshot.activeCourses;
         return PageBody(
           maxWidth: 760,
           children: [
@@ -237,10 +226,12 @@ class _SurveysPageState extends State<SurveysPage> {
                   leading: const Icon(Icons.list_alt),
                   title: Text(c.fullName),
                   subtitle: const Text('Ders değerlendirme anketi'),
-                  trailing: _done.contains('${widget.user.id}_${c.id}')
+                  trailing: data.done.contains(c.id)
                       ? const Tag('Dolduruldu', color: Colors.green, icon: Icons.check)
                       : FilledButton.tonal(
-                          onPressed: () => _fill(c),
+                          onPressed: data.questions.isEmpty
+                              ? null
+                              : () => _fill(c, data.questions),
                           child: const Text('Doldur'),
                         ),
                 ),
@@ -256,7 +247,55 @@ class _SurveysPageState extends State<SurveysPage> {
 // Başvurular (Staj, ÇAP/YANDAL, Erasmus, Belge Talebi)
 // =====================================================================
 
-/// Basit başvuru formu: gönderince onay e-postası gelir.
+Color _requestColor(RequestStatus s) => switch (s) {
+      RequestStatus.beklemede => Colors.orange,
+      RequestStatus.onaylandi => Colors.green,
+      RequestStatus.hazirlandi => Colors.green,
+      RequestStatus.reddedildi => Colors.red,
+    };
+
+/// Öğrencinin bir türdeki talepleri ve durumları (Öğrenci İşleri'nin kararı).
+class _MyRequests extends StatelessWidget {
+  const _MyRequests({
+    required this.requests,
+    required this.title,
+    this.onOpen,
+  });
+
+  final List<StudentRequest> requests;
+  final String title;
+  final ValueChanged<StudentRequest>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    if (requests.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(title, icon: Icons.history),
+        for (final r in requests)
+          Card(
+            margin: const EdgeInsets.only(bottom: 6),
+            child: ListTile(
+              onTap: onOpen == null || r.status != RequestStatus.hazirlandi
+                  ? null
+                  : () => onOpen!(r),
+              title: Text(r.subject),
+              subtitle: Text([
+                Helpers.formatDate(DateTime.parse(r.createdAt)),
+                if (r.code != null) 'Doğrulama kodu: ${r.code}',
+                if (r.decisionNote.isNotEmpty) 'Açıklama: ${r.decisionNote}',
+              ].join('\n')),
+              trailing: Tag(r.status.label, color: _requestColor(r.status)),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Staj / ÇAP-yandal / Erasmus başvurusu: Öğrenci İşleri'ne kaydedilir,
+/// sonuç bildirim olarak gelir.
 class ApplicationPage extends StatefulWidget {
   const ApplicationPage({
     super.key,
@@ -277,7 +316,12 @@ class _ApplicationPageState extends State<ApplicationPage> {
   final _a = TextEditingController();
   final _b = TextEditingController();
   String _choice = '';
-  bool _sent = false;
+  late Future<List<StudentRequest>> _future = _load();
+
+  Future<List<StudentRequest>> _load() async =>
+      (await context.read<IDataService>().getStudentRequests(studentId: widget.user.id))
+          .where((r) => r.kind == widget.kind)
+          .toList();
 
   ({String title, String info, String aLabel, String bLabel, List<String> choices})
       get _config => switch (widget.kind) {
@@ -293,7 +337,7 @@ class _ApplicationPageState extends State<ApplicationPage> {
             'cap' => (
                 title: 'ÇAP / YANDAL Başvurusu',
                 info: 'Çift ana dal için GANO en az 3.00, yandal için en az '
-                    '2.50 olmalı ve sınıfının ilk %20\'sinde bulunmalıdır.',
+                    '2.50 olmalıdır (başvuruda otomatik kontrol edilir).',
                 aLabel: 'Başvurulan program',
                 bLabel: 'Açıklama / gerekçe',
                 choices: ['Çift Ana Dal (ÇAP)', 'Yandal'],
@@ -321,18 +365,25 @@ class _ApplicationPageState extends State<ApplicationPage> {
       showMessage(context, 'Lütfen formu doldurun.', error: true);
       return;
     }
-    await _confirmationMail(
+    final ok = await runGuarded(
       context,
-      widget.user,
-      '${cfg.title} alındı',
-      'Sayın ${widget.user.name},\n\n${cfg.title} talebiniz alınmıştır.\n'
-          'Tür: $_choice\n${cfg.aLabel}: ${_a.text.trim()}\n'
-          '${cfg.bLabel}: ${_b.text.trim()}\n\n'
-          'Sonuç e-posta ile bildirilecektir.',
+      () => context.read<IDataService>().submitStudentRequest(StudentRequest(
+            id: '',
+            studentId: widget.user.id,
+            kind: widget.kind,
+            subject: _choice,
+            details: '${cfg.aLabel}: ${_a.text.trim()}\n'
+                '${cfg.bLabel}: ${_b.text.trim()}',
+          )),
+      success: 'Başvurunuz Öğrenci İşleri\'ne iletildi.',
     );
-    if (!mounted) return;
-    setState(() => _sent = true);
-    showMessage(context, 'Başvurunuz alındı; onay e-postası gönderildi.');
+    if (!ok || !mounted) return;
+    _a.clear();
+    _b.clear();
+    setState(() {
+      _choice = '';
+      _future = _load();
+    });
   }
 
   @override
@@ -349,81 +400,96 @@ class _ApplicationPageState extends State<ApplicationPage> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_sent)
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.check_circle, color: Colors.green),
-              title: Text('Başvurunuz değerlendirmeye alındı.'),
-              subtitle: Text('Onay e-postası E-posta Kutusu\'nuzda.'),
-            ),
-          )
-        else ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final c in cfg.choices)
-                ChoiceChip(
-                  label: Text(c),
-                  selected: _choice == c,
-                  onSelected: (_) => setState(() => _choice = c),
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _a,
-            decoration: InputDecoration(
-              labelText: cfg.aLabel,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _b,
-            decoration: InputDecoration(
-              labelText: cfg.bLabel,
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _submit,
-            icon: const Icon(Icons.send),
-            label: const Text('Başvur'),
-          ),
-        ],
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final c in cfg.choices)
+              ChoiceChip(
+                label: Text(c),
+                selected: _choice == c,
+                onSelected: (_) => setState(() => _choice = c),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _a,
+          decoration: InputDecoration(labelText: cfg.aLabel),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _b,
+          decoration: InputDecoration(labelText: cfg.bLabel),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed: _submit,
+          icon: const Icon(Icons.send),
+          label: const Text('Başvur'),
+        ),
+        const SizedBox(height: 8),
+        FutureBuilder<List<StudentRequest>>(
+          future: _future,
+          builder: (context, snapshot) =>
+              buildAsyncState(snapshot) ??
+              _MyRequests(requests: snapshot.requireData, title: 'Başvurularım'),
+        ),
       ],
     );
   }
 }
 
-/// Belge talebi: öğrenci belgesi vb. anında doğrulama kodlu olarak üretilir.
-class DocumentRequestPage extends StatelessWidget {
+/// Belge talebi: öğrenci belgesi anında doğrulama kodlu üretilir; onaylı
+/// transkript, askerlik ve disiplin belgesini Öğrenci İşleri hazırlar.
+class DocumentRequestPage extends StatefulWidget {
   const DocumentRequestPage({super.key, required this.user});
 
   final User user;
 
+  @override
+  State<DocumentRequestPage> createState() => _DocumentRequestPageState();
+}
+
+class _DocumentRequestPageState extends State<DocumentRequestPage> {
   static const _docs = {
-    'Öğrenci Belgesi': Icons.badge_outlined,
+    StudentRequest.instantDocument: Icons.badge_outlined,
     'Transkript (onaylı)': Icons.description_outlined,
     'Askerlik Durum Belgesi': Icons.shield_outlined,
     'Disiplin Belgesi': Icons.gavel_outlined,
   };
 
-  Future<void> _request(BuildContext context, String doc) async {
-    final code =
-        List.generate(4, (_) => Random().nextInt(9000) + 1000).join('-');
-    await _confirmationMail(
-      context,
-      user,
-      '$doc hazır',
-      '$doc belgeniz oluşturuldu.\nDoğrulama kodu: $code\n'
-          '(Ders projesi — örnek belge)',
-    );
-    if (!context.mounted) return;
-    await showDialog<void>(
+  late Future<List<StudentRequest>> _future = _load();
+
+  Future<List<StudentRequest>> _load() async =>
+      (await context.read<IDataService>().getStudentRequests(studentId: widget.user.id))
+          .where((r) => r.kind == 'belge')
+          .toList();
+
+  Future<void> _request(String doc) async {
+    StudentRequest? created;
+    final ok = await runGuarded(context, () async {
+      created = await context.read<IDataService>().submitStudentRequest(
+            StudentRequest(id: '', studentId: widget.user.id, kind: 'belge', subject: doc),
+          );
+    });
+    if (!ok || !mounted) return;
+    setState(() => _future = _load());
+    final r = created!;
+    if (r.status == RequestStatus.hazirlandi) {
+      await _show(r);
+    } else {
+      showMessage(context, '$doc talebiniz Öğrenci İşleri\'ne iletildi; '
+          'hazırlanınca bildirim alacaksınız.');
+    }
+  }
+
+  Future<void> _show(StudentRequest r) {
+    final user = widget.user;
+    return showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(doc),
+        title: Text(r.subject),
         content: SizedBox(
           width: 460,
           child: Column(
@@ -444,8 +510,8 @@ class DocumentRequestPage extends StatelessWidget {
                 '${user.classYear}. sınıf öğrencisidir.',
               ),
               const SizedBox(height: 12),
-              Text('Tarih: ${Helpers.formatDate(DateTime.now())}'),
-              Text('Doğrulama kodu: $code'),
+              Text('Tarih: ${Helpers.formatDate(DateTime.parse(r.decidedAt ?? r.createdAt))}'),
+              Text('Doğrulama kodu: ${r.code ?? '-'}'),
               const SizedBox(height: 8),
               const Text(
                 'Ders projesi kapsamında üretilmiş örnek belgedir.',
@@ -475,13 +541,25 @@ class DocumentRequestPage extends StatelessWidget {
             child: ListTile(
               leading: Icon(d.value),
               title: Text(d.key),
-              subtitle: const Text('e-İmzalı, doğrulama kodlu'),
+              subtitle: Text(d.key == StudentRequest.instantDocument
+                  ? 'Anında, doğrulama kodlu'
+                  : 'Öğrenci İşleri hazırlar'),
               trailing: FilledButton.tonal(
-                onPressed: () => _request(context, d.key),
+                onPressed: () => _request(d.key),
                 child: const Text('Talep et'),
               ),
             ),
           ),
+        FutureBuilder<List<StudentRequest>>(
+          future: _future,
+          builder: (context, snapshot) =>
+              buildAsyncState(snapshot) ??
+              _MyRequests(
+                requests: snapshot.requireData,
+                title: 'Belge taleplerim',
+                onOpen: _show,
+              ),
+        ),
       ],
     );
   }
