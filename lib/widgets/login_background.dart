@@ -12,10 +12,9 @@ class LoginImages {
 
 /// Kurumsal lacivert (mevcut ÜBYS rengi).
 const _navy = Color(0xFF003B5C);
-const _teal = Color(0xFF007799);
 
-/// Giriş ekranı arka planı: üstte kütüphane fotoğrafı, alttan yukarı doğru
-/// saydamlaşarak fotoğrafa karışan, üst kenarı dalgalı mavi alan.
+/// Giriş ekranı arka planı: üstte kütüphane fotoğrafı; aşağı indikçe yavaş
+/// yavaş saydamlaşıp maviye döner, en altta en koyu lacivert olur.
 class LoginBackground extends StatelessWidget {
   const LoginBackground({super.key, required this.dark});
 
@@ -34,19 +33,19 @@ class LoginBackground extends StatelessWidget {
         // Dalga yüksekliği ekran genişliğiyle büyür (geniş ekranda düz görünmesin).
         final amp = (c.maxWidth * 0.045).clamp(18.0, 46.0);
         final photoH = photoHeight(h);
-        // Dalganın tepe çizgisi fotoğrafın alt kısmına biner.
-        final waveTop = photoH * 0.90;
-        // Gradyan duraklarını, fotoğrafın bittiği yerde mavinin tamamen
-        // örtücü olacağı şekilde hesapla.
-        final span = (h - waveTop).clamp(1.0, double.infinity);
-        final photoEnd = ((photoH - waveTop) / span).clamp(0.05, 0.95);
+        // Kavisli katmanın tepe çizgisi fotoğrafın alt kısmındadır.
+        final waveTop = photoH * 0.70;
+        // Katmanın gradyanı tüm ekran yüksekliğine göre ölçülür.
+        final waveFrom = ((waveTop - amp * 1.3) / h).clamp(0.0, 1.0);
+        final waveTo = (photoH / h).clamp(waveFrom + 0.01, 1.0);
         return Stack(
           fit: StackFit.expand,
           children: [
             ColoredBox(color: base),
             // 1) Kütüphane fotoğrafı (yoksa çizim). Üst kısmı olduğu gibi
-            //    görünür; aşağı indikçe saydamlaşır ve arkadaki koyu laciverte
-            //    karışır (ShaderMask, dstIn: maskenin saydam yeri resmi siler).
+            //    görünür; ortadan itibaren yavaş yavaş saydamlaşır ve arkadaki
+            //    laciverte karışır (ShaderMask, dstIn: maskenin saydam yeri
+            //    resmi siler).
             Positioned(
               top: 0,
               left: 0,
@@ -54,23 +53,25 @@ class LoginBackground extends StatelessWidget {
               height: photoH,
               child: ShaderMask(
                 blendMode: BlendMode.dstIn,
-                shaderCallback: (rect) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.white, Colors.white, Colors.transparent],
-                  stops: [0, 0.6, 1],
+                shaderCallback: (rect) => _easedGradient(
+                  Colors.white,
+                  from: 0.35,
+                  to: 1.0,
+                  startAlpha: 1,
+                  endAlpha: 0,
                 ).createShader(rect),
                 child: Image.asset(
                   LoginImages.library,
                   fit: BoxFit.cover,
-                  alignment: const Alignment(0.05, 0.4),
+                  alignment: const Alignment(-0.45, -0.7),
                   errorBuilder: (_, _, _) =>
                       const CustomPaint(painter: _LibraryPainter()),
                 ),
               ),
             ),
-            // Fotoğrafın alt yarısı koyulaşarak maviye bağlanır
-            // (üst yarıya dokunulmaz).
+            // 2) Mavi örtü: fotoğrafın üstünde hiç yok, aşağı indikçe yavaş
+            //    yavaş artar ve fotoğrafın bittiği yerde tam lacivert olur.
+            //    Siyah değil mavi kullanılır; fotoğraf maviye "döner".
             Positioned(
               top: 0,
               left: 0,
@@ -78,57 +79,40 @@ class LoginBackground extends StatelessWidget {
               height: photoH,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.transparent,
-                      const Color(0xFF00101C).withValues(alpha: 0.35),
-                      base.withValues(alpha: 0.85),
-                    ],
-                    stops: const [0, 0.55, 0.8, 1],
-                  ),
+                  gradient: _easedGradient(base, from: 0.12, to: 1.0),
                 ),
               ),
             ),
-            // 2) Arka dalga: açık mavi, biraz daha yukarıda (derinlik için).
-            ClipPath(
-              clipper: _WaveClipper(
-                top: waveTop - amp,
-                amplitude: amp * 0.85,
-                shift: 0.18,
-              ),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [
-                      _teal.withValues(alpha: 0.9),
-                      _teal.withValues(alpha: 0.25),
-                      _teal.withValues(alpha: 0.0),
-                    ],
-                    stops: [0, 1 - photoEnd, 1],
-                  ),
-                ),
-              ),
-            ),
-            // 3) Ana mavi alan: alttan tam renk, yukarı doğru saydamlaşır.
+            // 3) Kavisli geçiş: üst kenarı tamamen saydam olduğu için çizgi
+            //    gibi görünmez; geçişe yalnızca hafif dalgalı bir biçim verir.
             ClipPath(
               clipper: _WaveClipper(top: waveTop, amplitude: amp),
               child: DecoratedBox(
                 decoration: BoxDecoration(
+                  gradient: _easedGradient(
+                    base,
+                    from: waveFrom,
+                    to: waveTo,
+                    peakAlpha: 0.45,
+                  ),
+                ),
+              ),
+            ),
+            // 4) En alt en koyu: lacivert aşağı doğru biraz daha koyulaşır.
+            Positioned(
+              top: photoH,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
                     colors: [
                       base,
-                      base,
-                      base.withValues(alpha: 0.88),
-                      base.withValues(alpha: 0.25),
+                      Color.lerp(base, Colors.black, dark ? 0.15 : 0.28)!,
                     ],
-                    stops: [0, 1 - photoEnd, 1 - photoEnd * 0.35, 1],
                   ),
                 ),
               ),
@@ -140,29 +124,62 @@ class LoginBackground extends StatelessWidget {
   }
 }
 
+/// Yukarıdan aşağıya yumuşak (S eğrili) saydamlık geçişi. [from]–[to]
+/// aralığında renk [startAlpha]'dan [endAlpha]'ya çıkar; çok sayıda ara
+/// durakla bant/çizgi oluşmaz. [peakAlpha] verilirse ortada en yüksek olur
+/// (kavisli katman için: üstte ve fotoğraf bittikten sonra görünmez).
+LinearGradient _easedGradient(
+  Color color, {
+  required double from,
+  required double to,
+  double startAlpha = 0,
+  double endAlpha = 1,
+  double? peakAlpha,
+}) {
+  const steps = 16;
+  final colors = <Color>[];
+  final stops = <double>[];
+  if (from > 0) {
+    colors.add(color.withValues(alpha: peakAlpha == null ? startAlpha : 0));
+    stops.add(0);
+  }
+  for (var i = 0; i <= steps; i++) {
+    final t = i / steps;
+    final e = t * t * (3 - 2 * t); // smoothstep
+    final a = peakAlpha == null
+        ? startAlpha + (endAlpha - startAlpha) * e
+        : peakAlpha * math.sin(math.pi * e);
+    colors.add(color.withValues(alpha: a.clamp(0.0, 1.0)));
+    stops.add(from + (to - from) * t);
+  }
+  return LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: colors,
+    stops: stops,
+  );
+}
+
 /// Üst kenarı yumuşak dalgalı alan.
 class _WaveClipper extends CustomClipper<Path> {
   const _WaveClipper({
     required this.top,
     required this.amplitude,
-    this.shift = 0,
   });
 
   final double top;
   final double amplitude;
-  final double shift;
 
   @override
   Path getClip(Size size) {
     final w = size.width;
     final a = amplitude;
-    final s = shift * w;
     return Path()
       ..moveTo(0, top + a * 0.6)
       ..cubicTo(
-        w * 0.28 + s,
+        w * 0.28,
         top - a,
-        w * 0.58 - s,
+        w * 0.58,
         top + a * 1.3,
         w,
         top - a * 0.2,
@@ -174,7 +191,7 @@ class _WaveClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_WaveClipper old) =>
-      old.top != top || old.amplitude != amplitude || old.shift != shift;
+      old.top != top || old.amplitude != amplitude;
 }
 
 /// Fotoğraf eklenmemişse kullanılan yedek görsel: kitap rafları silueti.

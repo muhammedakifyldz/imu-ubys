@@ -319,10 +319,18 @@ Future<void> _serveStatic(HttpRequest request, Directory webDir) async {
     relative = 'index.html';
   }
   final ext = relative.contains('.') ? relative.split('.').last.toLowerCase() : '';
+  // Uygulama yeniden derlenince tarayıcı eski dosyaları göstermesin: her
+  // açılışta sunucuya sorar; dosya değişmediyse 304 ile önbellekteki kullanılır.
+  final modified = (await file.lastModified()).toUtc();
+  final stamp = HttpDate.format(modified);
   res.headers
     ..set(HttpHeaders.contentTypeHeader, _types[ext] ?? 'application/octet-stream')
-    ..set('Cache-Control',
-        ext == 'html' || relative.endsWith('service_worker.js') ? 'no-cache' : 'max-age=3600');
+    ..set('Cache-Control', 'no-cache')
+    ..set(HttpHeaders.lastModifiedHeader, stamp);
+  if (request.headers.value(HttpHeaders.ifModifiedSinceHeader) == stamp) {
+    res.statusCode = HttpStatus.notModified;
+    return res.close();
+  }
   if (request.method == 'HEAD') return res.close();
   await res.addStream(file.openRead());
   return res.close();
