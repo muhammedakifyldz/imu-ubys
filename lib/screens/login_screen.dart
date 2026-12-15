@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -252,35 +255,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         children: [
                           // En üstte okul logosu.
                           const Center(
-                            child: SchoolLogo(size: 88, fallback: AppLogo(size: 76)),
+                            child: SchoolLogo(size: 72, fallback: AppLogo(size: 64)),
                           ),
-                          const SizedBox(height: 14),
-                          const Text(
-                            'İMÜ ÜBYS',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.5,
-                              shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
-                            ),
-                          ),
-                          const Text(
-                            'İstanbul Medeniyet Üniversitesi\nÜniversite Bilgi Yönetim Sistemi',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white,
-                              height: 1.4,
-                              shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
-                            ),
-                          ),
+                          const SizedBox(height: 12),
+                          // Başlık, fotoğrafın üstünde okunsun diye buzlu cam
+                          // görünümlü yarı saydam bir kutuda.
+                          const Center(child: _TitleGlass()),
+                          // Kart, fotoğrafın koyulaştığı yere iner; ama kısa
+                          // ekranlarda demo düğmeleri kaydırmadan görünsün diye
+                          // boşluk ekran yüksekliğine göre kısılır.
                           SizedBox(
-                            height: (LoginBackground.photoHeight(
-                                          MediaQuery.sizeOf(context).height) *
-                                      0.62 -
-                                  196)
-                                .clamp(20.0, 120.0),
+                            height: math
+                                .min(
+                                  LoginBackground.photoHeight(
+                                              MediaQuery.sizeOf(context).height) *
+                                          0.74 -
+                                      186,
+                                  MediaQuery.sizeOf(context).height - 800,
+                                )
+                                .clamp(16.0, 200.0),
                           ),
                           Card(
                             margin: EdgeInsets.zero,
@@ -329,6 +322,50 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Fotoğrafın üstündeki başlık: bulanıklaştırılmış, yarı saydam koyu kutu.
+class _TitleGlass extends StatelessWidget {
+  const _TitleGlass();
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFF00263D).withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+          ),
+          child: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'İMÜ ÜBYS',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+              SizedBox(height: 2),
+              Text(
+                'İstanbul Medeniyet Üniversitesi\nÜniversite Bilgi Yönetim Sistemi',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white, height: 1.35, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -23,7 +23,7 @@ class LoginBackground extends StatelessWidget {
 
   /// Fotoğrafın yüksekliği (ekran yüksekliğine göre).
   static double photoHeight(double screenHeight) =>
-      (screenHeight * 0.46).clamp(280.0, 460.0);
+      (screenHeight * 0.52).clamp(300.0, 520.0);
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +35,7 @@ class LoginBackground extends StatelessWidget {
         final amp = (c.maxWidth * 0.045).clamp(18.0, 46.0);
         final photoH = photoHeight(h);
         // Dalganın tepe çizgisi fotoğrafın alt kısmına biner.
-        final waveTop = photoH * 0.62;
+        final waveTop = photoH * 0.90;
         // Gradyan duraklarını, fotoğrafın bittiği yerde mavinin tamamen
         // örtücü olacağı şekilde hesapla.
         final span = (h - waveTop).clamp(1.0, double.infinity);
@@ -44,21 +44,33 @@ class LoginBackground extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             ColoredBox(color: base),
-            // 1) Kütüphane fotoğrafı (yoksa çizim).
+            // 1) Kütüphane fotoğrafı (yoksa çizim). Üst kısmı olduğu gibi
+            //    görünür; aşağı indikçe saydamlaşır ve arkadaki koyu laciverte
+            //    karışır (ShaderMask, dstIn: maskenin saydam yeri resmi siler).
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               height: photoH,
-              child: Image.asset(
-                LoginImages.library,
-                fit: BoxFit.cover,
-                alignment: Alignment.center,
-                errorBuilder: (_, _, _) =>
-                    const CustomPaint(painter: _LibraryPainter()),
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.white, Colors.white, Colors.transparent],
+                  stops: [0, 0.6, 1],
+                ).createShader(rect),
+                child: Image.asset(
+                  LoginImages.library,
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0.05, 0.4),
+                  errorBuilder: (_, _, _) =>
+                      const CustomPaint(painter: _LibraryPainter()),
+                ),
               ),
             ),
-            // Logo ve başlık okunsun diye fotoğrafın üstüne hafif karartma.
+            // Fotoğrafın alt yarısı koyulaşarak maviye bağlanır
+            // (üst yarıya dokunulmaz).
             Positioned(
               top: 0,
               left: 0,
@@ -70,9 +82,12 @@ class LoginBackground extends StatelessWidget {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Colors.black.withValues(alpha: 0.45),
-                      Colors.black.withValues(alpha: 0.10),
+                      Colors.transparent,
+                      Colors.transparent,
+                      const Color(0xFF00101C).withValues(alpha: 0.35),
+                      base.withValues(alpha: 0.85),
                     ],
+                    stops: const [0, 0.55, 0.8, 1],
                   ),
                 ),
               ),
@@ -91,8 +106,8 @@ class LoginBackground extends StatelessWidget {
                     end: Alignment.topCenter,
                     colors: [
                       _teal.withValues(alpha: 0.9),
-                      _teal.withValues(alpha: 0.35),
-                      _teal.withValues(alpha: 0.22),
+                      _teal.withValues(alpha: 0.25),
+                      _teal.withValues(alpha: 0.0),
                     ],
                     stops: [0, 1 - photoEnd, 1],
                   ),
@@ -111,7 +126,7 @@ class LoginBackground extends StatelessWidget {
                       base,
                       base,
                       base.withValues(alpha: 0.88),
-                      base.withValues(alpha: 0.45),
+                      base.withValues(alpha: 0.25),
                     ],
                     stops: [0, 1 - photoEnd, 1 - photoEnd * 0.35, 1],
                   ),

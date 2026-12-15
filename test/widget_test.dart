@@ -949,6 +949,9 @@ void main() {
       await pumpApp(tester, service!);
       final chip = find.textContaining('Veri: ');
       expect(chip, findsOneWidget);
+      // Düğme sayfanın en altında; telefonda kaydırarak ulaşılır.
+      await tester.ensureVisible(chip);
+      await tester.pumpAndSettle();
       await tester.tap(chip);
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
